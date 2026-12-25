@@ -1,42 +1,49 @@
 # Embodied Policy Training
 
-[中文主页](README.md) · [Agent Skill](skills/embodied-policy-training/SKILL.md) · [Data contract](skills/embodied-policy-training/references/data.md)
+[中文使用指南](README.md) · [Agent Skill](skills/embodied-policy-training/SKILL.md) · [Data contract](skills/embodied-policy-training/references/data.md) · [Case studies](docs/case-studies/README.md)
 
-A practical guide to training vision-action policies from demonstrations, with three small CPU simulators and a portable Agent Skill. The detailed case studies are in Chinese. The Python interfaces, command help and test names are in English.
+Use this skill to audit demonstrations, train a robot policy, adapt a checkpoint, compare closed-loop trials or diagnose a regression. It can work with an existing training project or run small CPU baselines. The detailed guides are written in Chinese. CLI options and test names are in English.
 
-| OpenLET case | Training decision | Runnable example |
-|---|---|---|
-| [2 · Bimanual box transport](skills/embodied-policy-training/references/task-2.md) | Learn from the student's command history. Reobserve after each action. Check the initial camera pose. | `memory` uses a shared CNN, GRU and masked action chunks. |
-| [4 · Conveyor alignment](skills/embodied-policy-training/references/task-4.md) | Estimate position and arrival before the hand occludes the object. Audit command delivery and contact separately. | `intercept` uses a contrast centroid, a learned camera readout and continuous-time motor features. |
-| [5 · Container nesting](skills/embodied-policy-training/references/task-5.md) | Align demonstrations by gripper events. Predict timing errors from measurements available before the event. | `timing` fits trajectories and group-held-out corrections with ridge regression. |
+## Install and ask
 
-The team's highest public score for each of these three tasks was 100 when checked on 25 December 2026. Those numbers describe historical entries on the [OpenLET leaderboard](https://openlet.openatom.tech/events/openlet/leaderboard). The teaching environments use independent scoring and original synthetic data. This repository does not distribute competition weights, original recordings or a hardware controller.
+Clone this repository and copy the entire `skills/embodied-policy-training` directory into your project's `.agents/skills/` directory or the corresponding folder in your home directory. The portable folder contains its own dependencies list, license, references and scripts. Start a new session in a compatible agent and describe the available data, goal, resource limits and intended stopping point.
 
-## Run locally
+> Use $embodied-policy-training to inspect ./data and ./configs. Check timestamps, action units and leakage across scene groups. Report problems before training.
 
-Use Python 3.10 or newer in a virtual environment.
+> Use $embodied-policy-training to train a baseline from ./demonstrations. Keep one set of unseen scenes for final evaluation. Save the configuration, weights and validation results in ./runs/base.
+
+> Use $embodied-policy-training to adapt my current policy with ./updated-data. Compare both versions on the same simulated scenes. List new failures as well as improvements.
+
+## Try it locally
+
+Use Python 3.10+ in a virtual environment. Run the following from the repository root. You can use the scripts without installing the skill.
 
 ```bash
 git clone https://github.com/fcl45277-855/embodied-policy-training.git
 cd embodied-policy-training
 python -m pip install -r requirements.txt
-python skills/embodied-policy-training/scripts/demo.py --out runs/first
-python -m unittest discover -s tests -v
+python skills/embodied-policy-training/scripts/demo.py --recipe memory --out runs/first
 ```
 
-Choose a fresh output path for each run. Add `--recipe memory`, `--recipe intercept` or `--recipe timing` for one example. Each task generates 48 training demonstrations and 8 validation episodes, reloads a trained model and evaluates 24 other scenarios. Inspect `synthetic-only.json` for the outcomes and `fit/metrics.json` for logged-state replay. The [paired experiment](docs/experiment.md) shows how a better offline error can coexist with more closed-loop failures.
+Inspect `runs/first/synthetic-only.json` for 24 held-out simulated trials. Under `runs/first/memory`, see `data` for sample inputs, `fit/run.json` for provenance, `fit/metrics.json` for validation and `closed-loop.jsonl` for individual outcomes. Omit `--recipe memory` to run all three examples.
 
-## Use your own demonstrations
+## Adapt and compare
 
-1. Map camera, state, decision and publication timestamps to a common time base. Use `scripts/align.py` for asynchronous numerical NPZ recordings. Separate layout families before slicing trajectories.
-2. Validate with `python skills/embodied-policy-training/scripts/train.py --data my-data --audit`. Train with `--recipe memory --out runs/student` in place of `--audit`. Inspect the recipe-specific requirements in the [schema](skills/embodied-policy-training/references/data.md).
-3. Load `policy.pt` with [Policy](skills/embodied-policy-training/scripts/policy.py). Call `reset()` between episodes. Follow every `propose(...)` with `accept(actual_command)` or `discard()`. Keep simulator labels out of policy inputs.
-4. Match scenes, physics settings and control cadence before comparing results. Report both new successes and regressions. Keep uncompleted trials visible.
+```bash
+python skills/embodied-policy-training/scripts/toy.py make runs/updated --kind cue --recovery
+python skills/embodied-policy-training/scripts/train.py --data runs/updated --audit
+python skills/embodied-policy-training/scripts/train.py --data runs/updated --init-from runs/first/memory/fit/policy.pt --freeze-encoder --epochs 5 --out runs/adapt
+python skills/embodied-policy-training/scripts/toy.py run runs/adapt/policy.pt runs/after.jsonl --count 24
+python skills/embodied-policy-training/scripts/compare.py runs/first/memory/closed-loop.jsonl runs/after.jsonl
+```
 
-## Install the Skill
+Use fresh output directories. Fine-tuning keeps the parent's normalization, starts a new optimizer and compares validation losses against epoch zero. Preserve the original `run.json` and `metrics.json` with the checkpoint so the trainer can check split history. A lower replay error can coexist with new failures. Inspect the [paired experiment](docs/experiment.md) for an example.
 
-Copy the entire `skills/embodied-policy-training` folder into `.agents/skills/` in your project or your home directory. In an agent that supports Agent Skills, try this prompt.
+## Use your own data
 
-> Use $embodied-policy-training to audit my robot demonstrations, train a small recurrent policy and compare it with the baseline under the same simulated layouts. Report timing loss separately from action failures.
+- Use your project's native trainer and processor for existing architectures, especially language-conditioned policies. The bundled trainer supports [recurrent action chunks](skills/embodied-policy-training/scripts/memory.py), [visual event prediction](skills/embodied-policy-training/scripts/intercept.py) and [timing correction](skills/embodied-policy-training/scripts/timing.py). Its `--init-from` flag accepts matching `memory` checkpoints only.
+- Prepare `spec.json`, `episodes.jsonl` and numerical NPZ files following the [schema](skills/embodied-policy-training/references/data.md). Run `python skills/embodied-policy-training/scripts/train.py --data my-data --audit`. Replace `--audit` with `--recipe memory --out runs/student` to train.
+- Connect [Policy](skills/embodied-policy-training/scripts/policy.py) to a simulator. Call `reset()` between episodes. Follow each `propose(...)` with `accept(actual_command)` or `discard()`. Keep privileged labels out of runtime observations.
+- Compare matched conditions and preserve invalid and missing cases. Add `--full-score 1` for binary success and `--plan plan.jsonl` to count cases absent from both logs. Use the [diagnostic guide](skills/embodied-policy-training/references/diagnosis.md) to isolate the first divergence.
 
-[MIT](LICENSE). The examples are intended for simulation and offline learning. Real hardware requires a separate, validated control and safety integration.
+Run `python -m unittest discover -s tests -v` to test the repository. The examples support simulation and offline learning. They include no hardware controller. Only load trusted models. Original code and documentation use the [MIT license](LICENSE).

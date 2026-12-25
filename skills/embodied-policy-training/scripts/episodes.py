@@ -114,12 +114,14 @@ def read_data(root):
     recordings = set()
     samples = {"train": [], "val": []}
     fingerprints = []
+    split_keys = {}
     for line in index.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
         group, split = row["group"], row["split"]
         require(isinstance(group, str) and group.strip() and split in (*samples, "test"),
                 "invalid group or split")
         require(split_of.setdefault(group, split) == split, "group crosses splits")
+        split_keys["group:" + hashlib.sha256(group.encode("utf-8")).hexdigest()] = split
         rel = Path(row["file"])
         path = (root / rel).resolve()
         require(not rel.is_absolute() and path.is_relative_to(root) and path.suffix == ".npz"
@@ -141,6 +143,7 @@ def read_data(root):
         fingerprint = content.hexdigest()
         require(fingerprint not in recordings, "duplicate data even after repacking")
         recordings.add(fingerprint)
+        split_keys["episode:" + fingerprint] = split
         samples[split].append(ep)
         fingerprints.append({"file": rel.as_posix(), "group": group, "split": split, "sha256": sha})
     require(all(samples.values()), "both train and val demonstrations are required")
@@ -151,7 +154,8 @@ def read_data(root):
                        "commands": len(ages), "max_age_s": float(ages.max()),
                        "age_p95_s": np.percentile(ages, 95, axis=0).tolist()}
     stats["sealed_groups"] = sum(x == "test" for x in split_of.values())
-    record = {"schema": spec, "manifest_sha256": digest(index), "inputs": fingerprints, "stats": stats}
+    record = {"schema": spec, "manifest_sha256": digest(index), "inputs": fingerprints,
+              "stats": stats, "split_keys": split_keys}
     return spec, samples["train"], samples["val"], record
 
 

@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from episodes import digest, read_data, require, save_json
-from policy import Policy, replay
+from policy import Policy, load_checkpoint, replay
 
 
 def arguments(argv=None):
@@ -28,8 +28,10 @@ def arguments(argv=None):
     p.add_argument("--epochs", type=int, default=24)
     p.add_argument("--batch", type=int, default=8)
     p.add_argument("--window", type=int, default=48)
-    p.add_argument("--horizon", type=int, default=4)
-    p.add_argument("--lr", type=float, default=.003)
+    p.add_argument("--horizon", type=int, help="memory chunk length, 4 or inherited from parent")
+    p.add_argument("--lr", type=float, help="memory learning rate, 0.003 from scratch or 0.0003 to adapt")
+    p.add_argument("--init-from", type=Path, help="fine-tune a trusted memory policy.pt with matching channels")
+    p.add_argument("--freeze-encoder", action="store_true", help="keep the parent's CNN fixed while adapting")
     p.add_argument("--event-weight", type=float, default=2.)
     p.add_argument("--ridge", type=float, default=2.)
     p.add_argument("--lead", type=int, default=4)
@@ -37,6 +39,14 @@ def arguments(argv=None):
     p.add_argument("--max-shift", type=float, default=2.)
     args = p.parse_args(argv)
     if not args.audit:
+        if args.freeze_encoder and not args.init_from:
+            p.error("--freeze-encoder requires --init-from")
+        if args.init_from and args.recipe != "memory":
+            p.error("only memory supports --init-from")
+        if args.lr is None:
+            args.lr = .0003 if args.init_from else .003
+        if args.horizon is None and not args.init_from:
+            args.horizon = 4
         if not args.out or args.out.exists():
             p.error("--out must point to a new directory")
         if args.recipe != "memory" and args.device != "cpu":
@@ -51,6 +61,38 @@ def arguments(argv=None):
     return args
 
 
+def starting_point(args, spec, record):
+    if args.init_from is None:
+        return None
+    path = args.init_from
+    parent = load_checkpoint(path)
+    require(parent["recipe"] == "memory", "fine-tuning requires a memory checkpoint")
+    require(parent["spec"] == spec, "parent schema differs: check channel order, units and preprocessing")
+    if args.horizon is None:
+        args.horizon = parent["horizon"]
+    require(parent["horizon"] == args.horizon, "parent and child horizons differ")
+    metadata = {"sha256": digest(path), "split_history": "unavailable"}
+    # Keep split provenance out of the deployable policy. An isolated checkpoint
+    # cannot establish that previous training respected the current validation set.
+    run, metrics = path.parent / "run.json", path.parent / "metrics.json"
+    if run.is_file() and metrics.is_file():
+        summary = json.loads(metrics.read_text(encoding="utf-8"))
+        if summary.get("sha256") == metadata["sha256"]:
+            previous = json.loads(run.read_text(encoding="utf-8"))
+            keys = previous.get("split_keys", {})
+            if keys:
+                for key, split in keys.items():
+                    require(record["split_keys"].setdefault(key, split) == split,
+                            "a parent group or recording crosses splits")
+                incomplete = previous.get("parent", {}).get("split_history", "checked") != "checked"
+                metadata["split_history"] = "partial" if incomplete else "checked"
+    if metadata["split_history"] != "checked":
+        print("Parent split history incomplete. Verify disjoint groups before interpreting validation.",
+              file=sys.stderr)
+    record["parent"] = metadata
+    return parent
+
+
 def main(argv=None):
     args = arguments(argv)
     spec, train, val, record = read_data(args.data)
@@ -60,9 +102,11 @@ def main(argv=None):
     torch.set_num_threads(args.threads)
     if args.device == "cuda":
         require(torch.cuda.is_available(), "CUDA unavailable")
+    parent = starting_point(args, spec, record)
     args.out.mkdir(parents=True, exist_ok=False)
     common = ("recipe", "threads", "device")
-    relevant = {"memory": ("seed", "epochs", "batch", "window", "horizon", "lr", "event_weight"),
+    relevant = {"memory": ("seed", "epochs", "batch", "window", "horizon", "lr", "event_weight",
+                           "freeze_encoder"),
                 "intercept": ("ridge",), "timing": ("ridge", "lead", "lag", "max_shift")}
     record["settings"] = {k: getattr(args, k) for k in common + relevant[args.recipe]}
     record["versions"] = {"python": platform.python_version(), "numpy": np.__version__,
@@ -75,7 +119,8 @@ def main(argv=None):
         from intercept import fit
     else:
         from memory import fit
-    model, report = fit(spec, train, val, args)
+    model, report = (fit(spec, train, val, args, parent=parent) if args.recipe == "memory"
+                     else fit(spec, train, val, args))
     model["format"] = "embodied-policy-v1"
     # Check that the saved model reproduces the same sequence before promoting it.
     candidate = args.out / "candidate.pt"

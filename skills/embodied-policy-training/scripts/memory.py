@@ -125,13 +125,19 @@ def state_copy(module):
     return {k: v.detach().cpu().clone() for k, v in module.state_dict().items()}
 
 
-def fit(spec, train, val, args):
+def fit(spec, train, val, args, parent=None):
     device = args.device
     rng = random.Random(args.seed)
     torch.manual_seed(args.seed)
-    base = ChunkPolicy(spec, args.horizon).to(device)
-    norm = tensor_norm(normalizers(train, spec), device)
-    opt = torch.optim.AdamW(base.parameters(), lr=args.lr)
+    if parent is None:
+        base = ChunkPolicy(spec, args.horizon).to(device)
+        norm = tensor_norm(normalizers(train, spec), device)
+    else:
+        # Changing normalization here silently changes the parent policy.
+        base, norm = restore(parent, device)
+        if args.freeze_encoder:
+            base.eye.requires_grad_(False)
+    opt = torch.optim.AdamW([p for p in base.parameters() if p.requires_grad], lr=args.lr)
     history, best = [], None
 
     def epoch(items, training):
@@ -146,6 +152,10 @@ def fit(spec, train, val, args):
             total, n = total + num, n + den
         return total / n
 
+    if parent is not None:
+        best = dict(epoch=0, train=None, val=epoch(val, False))
+        history.append(best)
+        weights = state_copy(base)
     for step in range(1, args.epochs + 1):
         entry = dict(epoch=step, train=epoch(train, True), val=epoch(val, False))
         history.append(entry)

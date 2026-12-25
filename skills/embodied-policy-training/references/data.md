@@ -55,7 +55,7 @@ T 为实际发布的命令数量，V 为相机数，D 为状态维数，A 为动
 
 ## 将异步观测对齐到真实命令
 
-已有正确对齐的数组时，可直接存为上表的 NPZ。若有异步记录，先按单回合导出下列中间数组，交给转换器。
+下列命令从技能目录运行。已有正确对齐的数组时，可直接存为上表的 NPZ。若有异步记录，先按单回合导出下列中间数组，交给转换器。
 
 - 每次决策均有 `decision_s`、`sent_s`、`action` 和 bool 向量 `accepted`。只有发布成功的决策保留。发送失败的尝试可另存日志诊断。
 - 相机按 spec 顺序存成 `cam0`、`cam1` 等，每路 [N,H,W,3]。状态存成 `state`，形状 [M,D]。每路独立提供 `cam0_capture_s`、`cam0_ready_s` 或 `state_capture_s`、`state_ready_s` 等 float64 向量，长度与各路样本一致。
@@ -63,24 +63,24 @@ T 为实际发布的命令数量，V 为相机数，D 为状态维数，A 为动
 - 按可用时刻排序，在每个决策点选择已经到达的最新曝光。迟到的旧帧不会覆盖新帧。没有足够历史或样本过期时转换失败，不会借用后面的画面。
 
 ```bash
-python skills/embodied-policy-training/scripts/align.py raw-one.npz my-data/spec.json my-data/a.npz
-python skills/embodied-policy-training/scripts/train.py --data my-data --audit
-python skills/embodied-policy-training/scripts/train.py --data my-data --recipe memory --horizon 8 --out runs/memory-v1
+python scripts/align.py raw-one.npz my-data/spec.json my-data/a.npz
+python scripts/train.py --data my-data --audit
+python scripts/train.py --data my-data --recipe memory --horizon 8 --out runs/memory-v1
 ```
 
 若源文件是 LeRobot 表格、ROS 包或 HDF5，先确认动作语义、视频帧时间、同步与重置边界。此仓库不含这些平台的自动解码器。保留一条从原始记录到输出数组的对照用于抽查。
 
 ## 模型输出与接入
 
-训练目录必须是新目录。`run.json` 记录训练文件、配置、程序摘要与版本。`metrics.json` 包含回放指标与模型摘要，`policy.pt` 是校验过重载动作序列的参数。错配图像指标只在有多条验证回合时生成。单看离线误差不能认定真机或官方表现。
+训练目录必须是新目录。`run.json` 记录训练文件、配置、程序摘要与版本。`metrics.json` 包含回放指标与模型摘要，`policy.pt` 是校验过重载动作序列的参数。错配图像指标只在有多条验证回合时生成。离线误差仅衡量已记录状态上的回放表现。
 
-下例从仓库根目录运行。`Policy` 用于仿真和回放，加载自己训练或信任的产物。它没有真实机器人的碰撞防护或控制器适配。
+下例从技能目录运行。`Policy` 用于仿真和回放，加载自己训练或信任的产物。它没有真实机器人的碰撞防护或控制器适配。
 
 ```python
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path("skills/embodied-policy-training/scripts").resolve()))
+sys.path.insert(0, str(Path("scripts").resolve()))
 from policy import Policy
 
 policy = Policy.load("runs/memory-v1/policy.pt")

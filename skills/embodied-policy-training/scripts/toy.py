@@ -1,4 +1,4 @@
-"""Three teaching simulators. Their scores are unrelated to official task scores."""
+"""Three synthetic control environments for training and testing locally."""
 
 from __future__ import annotations
 

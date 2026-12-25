@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "embodied-policy-training" / "scripts"))
 
 from episodes import require, save_json
 from policy import Policy

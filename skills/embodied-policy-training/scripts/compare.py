@@ -13,7 +13,13 @@ def validate(ok, reason):
         raise ValueError(reason)
 
 
-def load(path, plan=False):
+def validate_range(full_score):
+    validate(type(full_score) in (int, float) and math.isfinite(full_score) and full_score > 0,
+             "full score must be a positive, finite number")
+
+
+def load(path, plan=False, full_score=100):
+    validate_range(full_score)
     rows = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
@@ -26,9 +32,11 @@ def load(path, plan=False):
             if row["valid"]:
                 for field in ("action", "total"):
                     v = row[field]
-                    validate(type(v) in (int, float) and 0 <= v <= 100, "expected scores in [0,100]")
+                    validate(type(v) in (int, float) and 0 <= v <= full_score,
+                             f"expected scores in [0,{full_score}]")
                 if "components" in row:
-                    validate(all(type(v) in (int, float) and 0 <= v <= 100
+                    validate(isinstance(row["components"], dict), "components must be an object")
+                    validate(all(type(v) in (int, float) and 0 <= v <= full_score
                                  for v in row["components"].values()), "invalid action points")
                     validate(math.isclose(row["action"], sum(row["components"].values()), abs_tol=1e-6),
                              "components must sum to action points without time penalty")
@@ -36,19 +44,21 @@ def load(path, plan=False):
     return rows
 
 
-def summarize(plan, run):
+def summarize(plan, run, full_score=100):
+    validate_range(full_score)
     valid = [run[k] for k in plan if k in run and run[k]["valid"]]
     n = len(valid)
     return dict(planned=len(plan), valid=n, missing=sum(k not in run for k in plan),
                 invalid=sum(k in run and not run[k]["valid"] for k in plan),
-                action_full=sum(r["action"] == 100 for r in valid),
-                total_full=sum(r["total"] == 100 for r in valid),
+                action_full=sum(r["action"] == full_score for r in valid),
+                total_full=sum(r["total"] == full_score for r in valid),
                 action_mean=fmean(r["action"] for r in valid) if n else None,
                 action_min=min((r["action"] for r in valid), default=None),
                 total_mean=fmean(r["total"] for r in valid) if n else None)
 
 
-def compare(a, b, plan=None, by=()):
+def compare(a, b, plan=None, by=(), full_score=100):
+    validate_range(full_score)
     supplied = plan is not None
     if not supplied:
         plan = {**a, **b}
@@ -60,19 +70,20 @@ def compare(a, b, plan=None, by=()):
                      and r.get("factors", {}) == plan[k].get("factors", {}), f"unmatched scene {k}")
     paired = [k for k in plan if a.get(k, {}).get("valid") and b.get(k, {}).get("valid")]
     delta = [b[k]["action"] - a[k]["action"] for k in paired]
-    out = dict(denominator="explicit plan" if supplied else "observed union only",
-               baseline=summarize(plan, a), candidate=summarize(plan, b),
+    out = dict(denominator="explicit plan" if supplied else "observed union only", full_score=full_score,
+               baseline=summarize(plan, a, full_score), candidate=summarize(plan, b, full_score),
                paired_valid=len(paired), paired_action_delta=fmean(delta) if delta else None,
-               gained_full=[k for k in paired if a[k]["action"] < 100 == b[k]["action"]],
-               lost_full=[k for k in paired if a[k]["action"] == 100 > b[k]["action"]],
+               gained_full=[k for k in paired if a[k]["action"] < full_score == b[k]["action"]],
+               lost_full=[k for k in paired if a[k]["action"] == full_score > b[k]["action"]],
                unpaired=[k for k in plan if not (a.get(k, {}).get("valid") and b.get(k, {}).get("valid"))])
     if by:
         buckets = defaultdict(dict)
         for k, item in plan.items():
+            validate(all(x in item.get("factors", {}) for x in by), f"missing grouping factor in {k}")
             labels = {x: item["factors"][x] for x in by}
             buckets[json.dumps(labels, ensure_ascii=False, sort_keys=True)][k] = item
-        out["slices"] = [{"factors": json.loads(k), "baseline": summarize(p, a),
-                          "candidate": summarize(p, b)} for k, p in sorted(buckets.items())]
+        out["slices"] = [{"factors": json.loads(k), "baseline": summarize(p, a, full_score),
+                          "candidate": summarize(p, b, full_score)} for k, p in sorted(buckets.items())]
     return out
 
 
@@ -82,7 +93,13 @@ if __name__ == "__main__":
     cli.add_argument("candidate", type=Path)
     cli.add_argument("--plan", type=Path, help="JSONL with case, condition and factors, including missing trials")
     cli.add_argument("--by", nargs="+", default=[], help="joint factor names, e.g. light color position")
+    cli.add_argument("--full-score", type=float, default=100, help="metric maximum, use 1 for binary success")
     args = cli.parse_args()
-    expected = load(args.plan, plan=True) if args.plan else None
-    print(json.dumps(compare(load(args.baseline), load(args.candidate), expected, args.by),
-                     ensure_ascii=False, indent=2, allow_nan=False))
+    try:
+        expected = load(args.plan, plan=True) if args.plan else None
+        a = load(args.baseline, full_score=args.full_score)
+        b = load(args.candidate, full_score=args.full_score)
+        result = compare(a, b, expected, args.by, args.full_score)
+        print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    except (KeyError, ValueError, OSError, TypeError) as error:
+        cli.error(str(error))

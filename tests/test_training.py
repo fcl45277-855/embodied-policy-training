@@ -12,9 +12,11 @@ import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "examples"))
 sys.path.insert(0, str(ROOT / "skills" / "embodied-policy-training" / "scripts"))
 
 from align import asof, write_episode
+from audit_alignment import audit
 from compare import compare, load
 from episodes import load_episode, read_data
 from memory import targets
@@ -22,6 +24,55 @@ from policy import Policy, replay
 from sweep import trial
 from toy import make, schema, expert_episode, environment, run
 from train import main as train
+
+
+class ReportTests(unittest.TestCase):
+    def setUp(self):
+        self.report = {
+            "summary": {"run_rounds": 3, "valid_rounds": 2, "average": 75},
+            "rounds": [
+                {"round": 1, "valid": True, "values": {
+                    "total": 70, "components": {"edge": 40, "bin": 30, "bonus": 0}}},
+                {"round": 2, "valid": False},
+                {"round": 3, "valid": True, "values": {
+                    "total": 80, "components": {"edge": 60, "bin": 20, "bonus": 0}}},
+            ],
+        }
+
+    def test_separate_edge_bin_and_invalid(self):
+        result = audit(self.report, expected=3)
+        self.assertFalse(result["count_matches"])
+        self.assertEqual(result["invalid_rounds"], [2])
+        self.assertEqual(result["valid_mean"], 75)
+        self.assertEqual(result["points_lost"], {"edge": 20, "bin": 10, "bonus": 20})
+        self.assertEqual(result["rounds_below_max_by_component"], {"edge": 1, "bin": 1, "bonus": 2})
+        self.assertEqual((result["edge_boxes"], result["bin_boxes"], result["box_opportunities"]),
+                         (5, 5, 6))
+
+    def test_early_exit_cannot_pass_as_completed_run(self):
+        points = dict(edge=0, bin=0, bonus=0)
+        report = {"summary": {"run_rounds": 1, "valid_rounds": 1, "average": 0},
+                  "rounds": [{"round": 1, "valid": True, "values": {"total": 0, "components": points}}]}
+        self.assertFalse(audit(report, 100)["count_matches"])
+        self.assertIsNone(audit(report)["count_matches"])
+        self.assertEqual(audit(report)["valid_mean"], 0)
+        report["rounds"][0]["valid"] = False
+        report["summary"]["valid_rounds"] = 0
+        self.assertIsNone(audit(report)["valid_mean"])
+
+    def test_report_rejects_contradictions(self):
+        import copy
+        for path, bad in [(("summary", "average"), 76), (("rounds", 2, "round"), 1),
+                          (("rounds", 0, "values", "components", "edge"), 50),
+                          (("rounds", 0, "values", "components", "bonus"), 10),
+                          (("rounds", 2, "values", "total"), 70)]:
+            with self.subTest(path=path):
+                subject = node = copy.deepcopy(self.report)
+                for key in path[:-1]:
+                    node = node[key]
+                node[path[-1]] = bad
+                with self.assertRaises(ValueError):
+                    audit(subject)
 
 
 class DatasetTests(unittest.TestCase):
@@ -120,6 +171,64 @@ class TrainingTests(unittest.TestCase):
                 train(["--data", str(root), "--out", str(out), "--recipe", recipe,
                        "--threads", "1", "--epochs", "14", "--window", "13", "--horizon", "4"])
             cls.data[recipe] = root, out, kind
+
+    def test_fine_tuning_keeps_normalizers_and_encoder(self):
+        _, original, _ = self.data["memory"]
+        root, out = self.root / "supplement", self.root / "adapt"
+        with redirect_stdout(StringIO()):
+            make(root, "cue", 48, 4, recovery=True)
+            train(["--data", str(root), "--init-from", str(original / "policy.pt"),
+                   "--freeze-encoder", "--out", str(out), "--epochs", "2", "--threads", "1"])
+        a, b = [Policy.load(p / "policy.pt").artifact for p in (original, out)]
+        for k in a["base"]:
+            if k.startswith("eye."):
+                self.assertTrue(torch.equal(a["base"][k], b["base"][k]))
+        for k in a["normalizers"]:
+            for old, new in zip(a["normalizers"][k], b["normalizers"][k]):
+                self.assertTrue(torch.equal(old, new))
+        report = json.loads((out / "metrics.json").read_bytes())
+        config = json.loads((out / "run.json").read_bytes())
+        val = [p["val"] for p in report["history"]]
+        self.assertEqual(len(val), 3)
+        self.assertEqual(min(val), val[report["selected_epoch"]])
+        self.assertEqual(config["settings"]["horizon"], a["horizon"])
+        self.assertEqual(config["parent"]["split_history"], "checked")
+        self.assertTrue(config["settings"]["freeze_encoder"])
+
+    def test_reject_invalid_transfer(self):
+        root, parent, _ = self.data["memory"]
+        mismatch = self.root / "changed-split"
+        out = self.root / "must-not-run"
+        with redirect_stdout(StringIO()):
+            make(mismatch, "cue", 49, 3)
+            for data, extra, msg in [(mismatch, [], "crosses splits"),
+                                     (root, ["--horizon", "6"], "horizons differ"),
+                                     (self.data["timing"][0], [], "schema differs")]:
+                with self.subTest(msg=msg), self.assertRaisesRegex(ValueError, msg):
+                    train(["--init-from", str(parent / "policy.pt"), "--data", str(data),
+                           "--out", str(out), *extra])
+        self.assertFalse(out.exists())
+
+    def test_non_simulator_schema_without_switches(self):
+        root, out = self.root / "unrelated", self.root / "continuous"
+        with redirect_stdout(StringIO()):
+            make(root, "cue", 4, 2)
+            layout = schema("cue")
+            del layout["simulator"]
+            layout.update(cameras=["main", "side"], state=["q1", "q2", "q3", "q4"],
+                          action=["velocity"], binary=[])
+            (root / "spec.json").write_text(json.dumps(layout), encoding="utf-8")
+            for file in root.glob("*.npz"):
+                with np.load(file, allow_pickle=False) as raw:
+                    ep = dict(raw)
+                ep["action"] = ep["action"][:, :1]
+                np.savez(file, **ep)
+            train(["--data", str(root), "--out", str(out), "--epochs", "2", "--threads", "1"])
+        p = Policy.load(out / "policy.pt")
+        self.assertEqual(p.spec, layout)
+        report = json.loads((out / "metrics.json").read_bytes())["logged_state_replay"]
+        self.assertIsNone(report["switch_mismatch"])
+        self.assertIn("velocity", report["rmse_by_channel"])
 
     def test_reload_and_sequence_agreement(self):
         for recipe, (root, out, _) in self.data.items():
@@ -241,6 +350,24 @@ class TrainingTests(unittest.TestCase):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_binary_scale_and_groups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "success.jsonl"
+            r = dict(case="one", condition="fixed", factors={"speed": "slow"},
+                     valid=True, action=1, total=1)
+            path.write_text(json.dumps(r), encoding="utf-8")
+            b = load(path, full_score=1)
+            a = {"one": dict(r, action=0, total=0)}
+            result = compare(a, b, by=["speed"], full_score=1)
+            self.assertEqual(result["gained_full"], ["one"])
+            self.assertEqual(result["slices"][0]["candidate"]["total_full"], 1)
+            with self.assertRaisesRegex(ValueError, "expected scores"):
+                load(path, full_score=.5)
+            with self.assertRaisesRegex(ValueError, "positive"):
+                compare(a, b, full_score=0)
+            with self.assertRaisesRegex(ValueError, "grouping factor"):
+                compare(a, b, by=["unknown"])
+
     def test_missing_invalid_and_regression(self):
         def row(score, condition="fixed"):
             return dict(action=score, total=score - 5, valid=True, condition=condition)

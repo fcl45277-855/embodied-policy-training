@@ -21,9 +21,19 @@ class DistributionTests(unittest.TestCase):
                 for dest in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8")):
                     if dest.startswith(("https://", "#")):
                         continue
+                    self.assertNotIn("\\", dest, (doc, dest))
                     local = (doc.parent / dest.split("#")[0]).resolve()
                     self.assertTrue(local.is_relative_to(base) and
                                     (local.is_file() or (local == SKILL and local.is_dir())), (doc, dest))
+
+    def test_documented_commands_resolve(self):
+        for doc in ROOT.rglob("*.md"):
+            if any(s.startswith(".") for s in doc.relative_to(ROOT).parts):
+                continue
+            base = SKILL if doc.is_relative_to(SKILL) else ROOT
+            for script in re.findall(r"\bpython ([\w./-]+\.py)\b", doc.read_text(encoding="utf-8")):
+                target = (base / script).resolve()
+                self.assertTrue(target.is_relative_to(base) and target.is_file(), (doc, script))
 
     def test_skill_identity(self):
         card = (SKILL / "SKILL.md").read_text(encoding="utf-8")
@@ -33,6 +43,15 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("description: ", header)
         self.assertNotIn("[TODO", card)
         self.assertIn("$" + SKILL.name, (SKILL / "agents/openai.yaml").read_text(encoding="utf-8"))
+
+    def test_portable_skill_is_general(self):
+        case_only = re.compile(r"(?i)openlet|4pro|任务\s*[二四五245]|task[- ]?[245]\b|搬箱|开关件对齐|食品盒收纳")
+        files = [*SKILL.rglob("*.md"), *SKILL.rglob("*.yaml"), *SKILL.rglob("*.py"),
+                 ROOT / "README.md", ROOT / "README.en.md"]
+        for file in files:
+            self.assertNotRegex(file.read_text(encoding="utf-8"), case_only, str(file))
+        for name in ("requirements.txt", "LICENSE"):
+            self.assertEqual((SKILL / name).read_bytes(), (ROOT / name).read_bytes())
 
     def test_installed_demo(self):
         with tempfile.TemporaryDirectory() as tmp:
