@@ -19,6 +19,10 @@ FILES = (
     "scripts/align.py", "scripts/compare.py", "scripts/demo.py", "scripts/episodes.py",
     "scripts/intercept.py", "scripts/memory.py", "scripts/policy.py",
     "scripts/timing.py", "scripts/toy.py", "scripts/train.py",
+    "scripts/openlet/README.md", "scripts/openlet/cli.py", "scripts/openlet/portal.py",
+    "scripts/openlet/delivery.py", "scripts/openlet/tracking.py",
+    "scripts/openlet/events.py", "scripts/openlet/metrics.py", "scripts/openlet/summary.py",
+    "scripts/openlet/breakdown.py",
 )
 
 
@@ -92,7 +96,26 @@ def install(targets: list[Path], contents: dict[str, bytes], dry_run: bool) -> N
             print("Installed:", dest)
 
 
-def package(output: Path, contents: dict[str, bytes], dry_run: bool) -> None:
+def workbench_payload() -> dict[str, bytes]:
+    """The standalone app only needs its static assets and the competition modules."""
+    root = Path(__file__).resolve().parent
+    paths = {"openlet.py": "openlet.py", "LICENSE": "LICENSE",
+             "README.md": "apps/openlet/README.md", "start.cmd": "apps/openlet/start.cmd"}
+    for name in ("workbench.py", "index.html", "workbench.js", "theme.css"):
+        paths[f"apps/openlet/{name}"] = f"apps/openlet/{name}"
+    for rel in FILES:
+        if rel.startswith("scripts/openlet/") and rel.endswith(".py"):
+            paths["lib/" + Path(rel).name] = f"skills/{NAME}/{rel}"
+    result = {}
+    for target, source in paths.items():
+        path = root / source
+        if path.is_symlink() or not path.resolve(strict=True).is_relative_to(root):
+            raise ValueError("Invalid workbench source")
+        result[target] = path.read_bytes()
+    return result
+
+
+def package(output: Path, contents: dict[str, bytes], dry_run: bool, prefix=NAME) -> None:
     if output.suffix.lower() != ".zip":
         raise ValueError("choose a .zip filename")
     if output.exists() or output.is_symlink():
@@ -103,7 +126,7 @@ def package(output: Path, contents: dict[str, bytes], dry_run: bool) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "x") as z:
         for rel, data in contents.items():
-            info = zipfile.ZipInfo(f"{NAME}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
+            info = zipfile.ZipInfo(f"{prefix}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
@@ -113,6 +136,7 @@ def package(output: Path, contents: dict[str, bytes], dry_run: bool) -> None:
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--workbench-zip", type=Path, help="new offline workbench ZIP")
     mode.add_argument("--project", type=Path, help="existing project root")
     mode.add_argument("--user", action="store_true", help="install for the current OS user")
     mode.add_argument("--skills-dir", type=Path, help="parent directory for a different Agent Skills client")
@@ -123,6 +147,10 @@ def main(argv=None):
     if bool(args.agent) != bool(args.project or args.user):
         cli.error("use --agent with --project or --user only")
     try:
+        if args.workbench_zip:
+            package(args.workbench_zip.expanduser(), workbench_payload(), args.dry_run,
+                    prefix="openlet-workbench")
+            return
         contents = payload()
         if args.zip:
             package(args.zip.expanduser(), contents, args.dry_run)

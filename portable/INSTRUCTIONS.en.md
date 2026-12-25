@@ -30,6 +30,14 @@ For a fixed setup, get the fixed values. Separate scene variables from hyperpara
 5. Preserve the original checkpoint, normalization and split history. Change one factor per comparison. If perception is accurate, try freezing the encoder. Check that a geometry correction leaves the original action intact at zero offset.
 6. Compare both versions on matched initial conditions. Check boundary cases, dropped frames and repeated resets. Trace the first divergence through observation, policy, publication and motion. Report successes, regressions, invalid and missing trials for each combination. Use a separate unseen group once the candidate is fixed.
 
+## Competition evaluations
+
+For OpenLET online simulation, use `scripts/openlet/README.md` and `scripts/openlet/cli.py` from the installed skill. Check the task, team, package digest and user's acceptance criteria. With explicit authorization and agreement to the rules, preview, register once, return the ID, follow status and retrieve the evidence. Reconcile an uncertain reply before any new attempt. A status check or offline analysis needs no upload or training variables. Never request credentials in chat.
+
+If you only have text instructions, say which evidence and tools are available. Keep official status and final scores distinct from partial rounds. Report valid rounds, full scores, means, component medians and event counts. Separate retries and pair stage events within the same attempt. Give first and subsequent occurrence medians, interval medians and their sample counts. Distinguish server timestamps, polling observations, log wall time and simulator time. Label truncation and missing values. Never infer timing from points or claim a submission you could not perform.
+
+Match seeds from the report, the corresponding attempt's logs and any supplied round-to-seed mapping. Show total and component scores per seed, medians, minimum and full-score counts. Keep unknown and conflicting seeds out of aggregates. Never substitute a round number for a seed. From a full checkout or standalone workbench folder, `python openlet.py web --open` displays results locally.
+
 ## Deliver
 
 Return the variable definitions, commands actually run, data coverage, artifact locations, measured outcomes with counts, failure evidence and a recommended next experiment. Keep synthetic examples, logged-state replay, closed-loop simulation and physical trials distinct. Respect budgets and stop conditions. Do not operate hardware or publish data or weights without authorization.

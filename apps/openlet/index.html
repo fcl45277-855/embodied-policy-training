@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>评测工作台 · OpenLET</title>
+    <link rel="stylesheet" href="/theme.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23295df5' width='32' height='32' rx='7'/%3E%3Cpath stroke='white' stroke-width='3' fill='none' d='M5 19h5l4-9 5 13 3-7h5'/%3E%3C/svg%3E"
+    />
+    <script src="/workbench.js" defer></script>
+  </head>
+  <body>
+    <button id="veil" aria-label="收起侧栏" hidden></button>
+    <aside id="rail" aria-label="评测记录">
+      <div class="brand">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="10" />
+          <path d="M5 21h6l5-11 5 16 4-10h6" />
+        </svg>
+        <div><strong>OpenLET</strong><span>评测工作台</span></div>
+        <button data-i="x" class="rail-close" aria-label="关闭" data-act="closeRail"></button>
+      </div>
+      <div id="rail-label">
+        <b>评测记录</b><span id="runCount"></span>
+        <button id="sync" data-i="refresh" title="刷新记录" aria-label="刷新记录"></button>
+      </div>
+      <label class="find dark"
+        ><i data-i="search"></i
+        ><input type="search" id="filterRuns" placeholder="搜索任务或编号" aria-label="搜索评测"
+      /></label>
+      <div id="runs"></div>
+      <div id="rail-bottom">
+        <div id="mode"><i></i><span>本地模式</span></div>
+        <button id="help" data-i="help" aria-label="使用说明" title="使用说明"></button>
+      </div>
+    </aside>
+    <main>
+      <div class="mobile">
+        <button data-act="rail" data-i="menu" aria-label="查看记录"></button>OpenLET
+        <span>评测工作台</span>
+      </div>
+      <header>
+        <div class="identity">
+          <div class="row title">
+            <h1 id="name">评测详情</h1>
+            <div id="status"></div>
+          </div>
+          <div id="subtitle" class="row"></div>
+        </div>
+        <div class="row actions">
+          <button class="btn" data-act="lookup"><i data-i="globe"></i>官网查询</button>
+          <button class="btn accent" data-act="import"><i data-i="upload"></i>导入数据</button>
+        </div>
+      </header>
+      <nav id="tabs" aria-label="分析视图">
+        <button data-tab="scores">成绩概览</button><button data-tab="events">阶段事件</button
+        ><button data-tab="timeline">提交进度</button>
+        <div id="watchControls"></div>
+      </nav>
+      <div id="message" role="status"></div>
+      <div id="content"></div>
+      <footer>本地评测分析工具<span>·</span>成绩以官方工作台为准</footer>
+    </main>
+    <dialog id="modal">
+      <div class="dialog-top">
+        <h2 id="modalTitle"></h2>
+        <button data-i="x" aria-label="关闭" data-act="dismiss"></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <div id="hint" hidden></div>
+  </body>
+</html>

@@ -4,6 +4,8 @@
 
 Start with a goal, even if you have no demonstrations yet. The skill helps you decide what to try first and which observations to record. If you already have a project, it can audit demonstrations, train a baseline, fine-tune a policy or compare two versions in the same scenes.
 
+[Download the standalone workbench](https://github.com/fcl45277-855/embodied-policy-training/raw/refs/heads/main/downloads/openlet-workbench.zip) to inspect results without an agent. Extract the ZIP and run `python openlet.py web --open` with Python 3.10+, or double-click `start.cmd` on Windows. No third-party packages are required.
+
 ## Start with a new task
 
 > Use embodied-policy-training. My inspection cart needs to choose the right aisle in an unfamiliar warehouse. Cargo often blocks the sign. I have no data yet. What should I try on day one?
@@ -124,6 +126,31 @@ In one CPU run, validation loss fell from 0.2980 to 0.2956. Both policies passed
 | Dim, right | 2/5 | 2/5 |
 
 Five of the six failures occurred on the right. To investigate, hold the starting position and disturbance fixed and change one factor at a time. With five to eight trials in each group, this run cannot establish whether lighting caused the failures. Results can vary across systems. A [separate experiment](docs/experiment.md) found three new successes and four regressions.
+
+## Submit a simulation package or inspect the results
+
+The [OpenLET workbench](apps/openlet/README.md) opens a local web interface. Select a low score on the chart, inspect its individual components and events, or group repeated runs by seed. A round number is never treated as a seed. If the report omits seeds, import the corresponding log or a CSV with `round,seed` columns. Conflicting IDs stay out of seed aggregates. You can export all filtered rows as CSV.
+
+![Local workbench with the bundled synthetic example](docs/workbench.png)
+
+```bash
+python openlet.py web --open
+python openlet.py analyze --report rounds.json --log run.log --save result.json --markdown summary.md --csv per-round.csv
+python openlet.py web --review result.json --open
+```
+
+The server listens on loopback only. To query an existing evaluation, set one session variable in the server environment and start it with `--online`. The browser interface only reads official data. To submit a package, use an authorized agent or the command line.
+
+The optional [competition adapter](skills/embodied-policy-training/scripts/openlet/README.md) can check an artifact, register it once with your approval, follow its evaluation ID and analyze scores and stage timing. An ID or a downloaded report is enough for a read-only request. The adapter needs Python 3.10+ with no extra packages. Keep login details out of chat and source control.
+
+From the repository root, list public tasks or analyze a local round report with a log. The second command needs your own files.
+
+```bash
+python skills/embodied-policy-training/scripts/openlet/cli.py tasks
+python skills/embodied-policy-training/scripts/openlet/cli.py analyze --report rounds.json --log run.log --save analysis.json
+```
+
+In the installed skill, start at `scripts/openlet/cli.py`. The adapter separates official results, partial reports and timestamped observations. A stage without timestamps has no timing median. See the [workflow and command reference](skills/embodied-policy-training/scripts/openlet/README.md) for local session setup, dry runs, receipt recovery, polling and event pairs.
 
 ## Use your own recordings
 

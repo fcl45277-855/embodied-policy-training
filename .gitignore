@@ -23,6 +23,7 @@ wandb/
 *.log
 *.zip
 !downloads/embodied-policy-training.zip
+!downloads/openlet-workbench.zip
 *.tar
 *.tar.gz
 *.env

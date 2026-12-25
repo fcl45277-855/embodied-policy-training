@@ -49,7 +49,20 @@ class DistributionTests(unittest.TestCase):
         files = [*SKILL.rglob("*.md"), *SKILL.rglob("*.yaml"), *SKILL.rglob("*.py"),
                  ROOT / "README.md", ROOT / "README.en.md"]
         for file in files:
-            self.assertNotRegex(file.read_text(encoding="utf-8"), case_only, str(file))
+            if file.is_relative_to(SKILL / "scripts" / "openlet"):
+                # Only this opt-in integration knows the platform name.
+                continue
+            # The optional product has its own name and paths. The skill metadata
+            # and training guide must remain independent of the platform.
+            body = file.read_text(encoding="utf-8")
+            if file.parent == ROOT:
+                body = re.sub(r"openlet-workbench\.zip|openlet\.py|apps/openlet/README\.md|"
+                              r"OpenLET (?:评测工作台|workbench)", "adapter", body)
+            elif file.name == "SKILL.md":
+                self.assertNotIn("openlet", body.split("---", 2)[1].lower())
+            body = re.sub(r"scripts/openlet/(?:README\.md|cli\.py)", "adapter", body)
+            self.assertNotRegex(body, case_only, str(file))
+        self.assertIn("scripts/openlet/README.md", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
         for name in ("requirements.txt", "LICENSE"):
             self.assertEqual((SKILL / name).read_bytes(), (ROOT / name).read_bytes())
 

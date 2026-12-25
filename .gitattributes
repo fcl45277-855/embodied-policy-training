@@ -3,3 +3,4 @@
 *.py text eol=lf
 *.yaml text eol=lf
 *.zip binary
+*.cmd text eol=lf
