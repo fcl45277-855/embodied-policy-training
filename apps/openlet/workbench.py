@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import math
 import os
 from pathlib import Path
+import re
 import threading
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
@@ -22,6 +25,17 @@ HERE = Path(__file__).resolve().parent
 FILES = {"/": ("index.html", "text/html"), "/theme.css": ("theme.css", "text/css"),
          "/workbench.js": ("workbench.js", "text/javascript")}
 LIMIT = 24 * 1024**2
+REPORT_NAME = re.compile(r"(EVAL-[\w-]+)-round-report(?: \(\d+\))?\.json", re.ASCII)
+
+
+def browser_values(value):
+    """JS numbers cannot distinguish consecutive 64-bit seeds. Leave CLI results numeric."""
+    if isinstance(value, list):
+        return [browser_values(v) for v in value]
+    if isinstance(value, dict):
+        return {k: str(v) if k == "seed" and type(v) is int and abs(v) >= 2**53
+                else browser_values(v) for k, v in value.items()}
+    return value
 
 
 def example():
@@ -91,6 +105,67 @@ def imported(data):
                 "taskName": str(data.get("name") or "本地报告")[:96]})
 
 
+def batch_csv(items):
+    """One row per report. Never pool different tasks or treat a local mean as a leaderboard score."""
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream)
+    fields = sorted({k for x in items for k in x["analysis"]["scores"]["components"]})
+    writer.writerow(["文件", "文件名中的评测编号", "标为部分报告", "总轮数", "有效轮数", "无效轮数",
+                     "平均分", "中位数", "最低分", "最高分", "满分值", "满分轮数", "满分率",
+                     "已匹配种子轮数", "不同种子数", "未知种子轮数", "冲突种子轮数"] +
+                    [f"分项.{k}.{stat}" for k in fields for stat in ("样本数", "均值", "中位数")])
+    for entry in items:
+        scores, seeds = entry["analysis"]["scores"], entry["analysis"]["seeds"]
+        total = scores["total"]
+        name = entry["filename"]
+        if name.lstrip().startswith(("=", "+", "-", "@")):
+            name = "'" + name
+        writer.writerow([name, entry["file_id"], "是" if scores["partial"] else "否",
+                         scores["run_rounds"], scores["valid_rounds"], len(scores["invalid_rounds"]),
+                         total["mean"], total["median"], total["min"], total["max"],
+                         scores["full_score"], total["full"],
+                         f'{total["full"]/total["n"]:.2%}' if total["n"] else None,
+                         seeds["matched_rounds"], seeds["distinct"], len(seeds["unknown_rounds"]),
+                         len(seeds["conflicting_rounds"])] +
+                        [scores["components"].get(k, {}).get(stat)
+                         for k in fields for stat in ("n", "mean", "median")])
+    return stream.getvalue()
+
+
+def import_reports(data):
+    files = data.get("reports")
+    require(isinstance(files, list) and files, "请选择逐轮报告")
+    require(not any(data.get(k) for k in ("log", "events", "seeds", "truncated")),
+            "多份报告不能共用一份日志、事件文件或种子表。请单独导入。")
+    options = {k: data[k] for k in ("fullScore", "partial", "units") if k in data}
+    unit_specs((options.get("units") or "").split())
+    items, seen, copies, variants, failed = [], {}, [], [], []
+    for file in files:
+        require(isinstance(file, dict) and isinstance(file.get("name"), str)
+                and isinstance(file.get("report"), str), "报告需要文件名和 JSON 文本")
+        name, raw = file["name"], file["report"]
+        match = REPORT_NAME.fullmatch(name)
+        sid = match[1] if match else None
+        # Filename is a hint for de-duplication, never an authenticated platform status.
+        if sid and raw in seen.get(sid, set()):
+            copies.append(name)
+            continue
+        try:
+            item = imported(dict(options, report=raw, name=sid or name.removesuffix(".json")))
+            require("scores" in item["analysis"], "没有逐轮得分")
+        except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
+            failed.append(name)
+            continue
+        if sid:
+            if sid in seen and sid not in variants:
+                variants.append(sid)
+            seen.setdefault(sid, set()).add(raw)
+        item.update(filename=name, file_id=sid)
+        items.append(item)
+    require(items, "未能读取任何逐轮报告。请检查 JSON 格式和计分设置。")
+    return dict(items=items, copies=copies, variants=variants, failed=failed, csv=batch_csv(items))
+
+
 class Archive:
     def __init__(self, root, *, online=False, reviews=(), client=None):
         self.root, self.online, self.reviews = root, online, reviews
@@ -153,6 +228,8 @@ class Archive:
             raise ValueError("Unknown query")
         if path == "/api/import":
             return imported(data)
+        if path == "/api/batch":
+            return import_reports(data)
         require(self.online and path in ("/api/lookup", "/api/account"), "未启用官网只读查询")
         with self.sync:
             if path == "/api/account":
@@ -170,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def respond(self, code, body, kind="application/json"):
         if not isinstance(body, bytes):
-            body = json.dumps(body, allow_nan=False, ensure_ascii=False).encode("utf-8")
+            body = json.dumps(browser_values(body), allow_nan=False, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

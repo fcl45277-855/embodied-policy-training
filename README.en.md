@@ -131,6 +131,8 @@ Five of the six failures occurred on the right. To investigate, hold the startin
 
 The [OpenLET workbench](apps/openlet/README.md) opens a local web interface. Select a low score on the chart, inspect its individual components and events, or group repeated runs by seed. A round number is never treated as a seed. If the report omits seeds, import the corresponding log or a CSV with `round,seed` columns. Conflicting IDs stay out of seed aggregates. You can export all filtered rows as CSV.
 
+Select several round reports together to export a summary CSV with one row per report. The workbench keeps reports from different submissions separate, even when every score matches. For a single submission, you can also attach logs, events or a seed map. Import long seeds as text in your spreadsheet to keep all digits.
+
 ![Local workbench with the bundled synthetic example](docs/workbench.png)
 
 ```bash

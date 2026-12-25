@@ -72,8 +72,7 @@ const stateName = (key) => (Object.hasOwn(states, key) ? states[key] : key || "�
 const done = (key) => ["scored", "published"].includes(key);
 const failed = (key) =>
   ["invalid", "failed", "void", "voided", "cancelled", "canceled", "rejected"].includes(key);
-const ended = (key) =>
-  done(key) || failed(key) || ["finished", "completed", "needs_info"].includes(key);
+const ended = (key) => done(key) || failed(key) || ["finished", "completed", "needs_info"].includes(key);
 const tone = (key) => (done(key) ? "ok" : failed(key) ? "bad" : key === "local" ? "" : "wait");
 const badge = (k) => `<span class="tag ${tone(k)}"><i></i>${esc(stateName(k))}</span>`;
 const note = (msg) => `<div class="notice">${icon("info")}<span>${esc(msg)}</span></div>`;
@@ -224,7 +223,7 @@ function render() {
     demo = s.item.demo;
   $("#name").textContent = p.taskName || p.taskId || "评测详情";
   $("#status").innerHTML = badge(p.status);
-  const sid = demo ? "演示场景" : local ? "本地导入" : p.id;
+  const sid = demo ? "演示场景" : local ? s.item.filename || "本地导入" : p.id;
   $("#subtitle").innerHTML =
     `${demo ? '<span class="demo">模拟数据</span>' : ""}<span class="mono">${esc(sid)}</span>
     ${isRemote() ? '<button data-act="copy" aria-label="复制评测编号">' + icon("copy") + "</button>" : ""}
@@ -239,8 +238,11 @@ function render() {
   $("#watchControls").innerHTML = isRemote()
     ? `${!ended(p.status) ? `<label><input type="checkbox" id="auto" ${s.auto ? "checked" : ""}>每 30 秒刷新</label>` : ""}
     <button data-act="refresh" class="link">${icon("refresh")}刷新${s.online ? "官网" : "本地记录"}</button>`
-    : "";
+    : s.item.batch
+      ? `<button data-act="batchCsv" class="link">${icon("download")}导出本批汇总 · ${s.item.batch.size} 份</button>`
+      : "";
   const msgs = [];
+  if (s.item.batch) msgs.push(...s.item.batch.notices);
   if (failed(p.status)) msgs.push("本次作品没有有效官方成绩。下面仅展示采集到的记录。");
   if (scores().alerts?.length)
     msgs.push("部分分项缺失或汇总与逐轮数据不一致。分项小计仅包含有记录的字段，请核对原始报告。");
@@ -451,6 +453,11 @@ function viewRows() {
     const u = a[s.sort],
       v = b[s.sort];
     if (u == null || v == null) return (u == null) - (v == null);
+    if (s.sort === "seed" && /^-?\d+$/.test(u) && /^-?\d+$/.test(v)) {
+      const left = BigInt(u),
+        right = BigInt(v);
+      return (s.desc ? -1 : 1) * ((left > right) - (left < right));
+    }
     return (s.desc ? -1 : 1) * (u - v);
   });
   return { data, headers };
@@ -471,6 +478,7 @@ function renderTable() {
     if (k === "round") return "第 " + num(r.round) + " 轮";
     if (k === "seed" && r.seed == null)
       return `<span class="dim">${r.invalid ? "—" : r.conflict ? "冲突" : "未知"}</span>`;
+    if (k === "seed") return esc(r.seed);
     if (k === "total")
       return r.invalid
         ? '<span class="tag bad">无效</span>'
@@ -483,7 +491,7 @@ function renderTable() {
       .slice(s.page * size, s.page * size + size)
       .map(
         (r) =>
-          `<tr data-row="${Number(r.key)}" tabindex="0">${headers.map(([k]) => `<td>${show(r, k)}</td>`).join("")}</tr>`,
+          `<tr data-row="${esc(r.key)}" tabindex="0">${headers.map(([k]) => `<td>${show(r, k)}</td>`).join("")}</tr>`,
       )
       .join("")}
     </tbody></table></div><div class="pager between"><span>共 ${data.length} 条</span><div class="row">
@@ -497,7 +505,7 @@ function saveCsv() {
     round = s.group === "round";
   const quote = (v) => {
     let str = String(v ?? "");
-    if (typeof v === "string" && /^\s*[+=@-]/.test(str)) str = "'" + str;
+    if (typeof v === "string" && /^\s*[+=@-]/.test(str) && !/^-\d+$/.test(str)) str = "'" + str;
     return '"' + str.replaceAll('"', '""') + '"';
   };
   const items = [headers.map(([k, v]) => v).concat(round ? ["状态", "种子状态"] : ["轮号"])];
@@ -511,15 +519,21 @@ function saveCsv() {
     else values.push(r.rounds.join("/"));
     items.push(values);
   }
-  const blob = new Blob(["\ufeff", items.map((row) => row.map(quote).join(",")).join("\r\n")], {
+  downloadCsv(
+    "evaluation-" + s.group + ".csv",
+    items.map((row) => row.map(quote).join(",")).join("\r\n"),
+  );
+  toast("已导出筛选后的 " + data.length + " 条记录");
+}
+function downloadCsv(name, csv) {
+  const blob = new Blob(["\ufeff", csv], {
     type: "text/csv;charset=utf-8",
   });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "evaluation-" + s.group + ".csv";
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast("已导出筛选后的 " + data.length + " 条记录");
 }
 function trace(label, meta, value) {
   return `<div class="trace"><div class="between"><b>${esc(label)}</b><span>${esc(value)}</span></div><div class="small">${esc(meta)}</div></div>`;
@@ -678,10 +692,10 @@ function dialog(title, body) {
 }
 function detail(id, seedMode = false) {
   if (seedMode) {
-    const g = stats().seeds?.groups?.find((x) => x.seed === id);
+    const g = stats().seeds?.groups?.find((x) => String(x.seed) === id);
     if (!g) return;
     dialog(
-      "种子 " + num(id),
+      "种子 " + id,
       `<p>共 ${g.total.n} 轮，得分中位数 ${num(g.total.median)}，满分 ${num(g.full)} 轮。</p>
       ${g.rounds
         .map(
@@ -709,7 +723,7 @@ function detail(id, seedMode = false) {
   };
   const seedText =
     r.seed != null
-      ? "种子 " + num(r.seed)
+      ? "种子 " + r.seed
       : stats().seeds?.conflicting_rounds?.includes(id)
         ? "种子来源冲突"
         : "种子未知";
@@ -744,12 +758,12 @@ function detail(id, seedMode = false) {
 }
 function importForm() {
   const file = (key, title, type) =>
-    `<label class="field">${title}<input type="file" accept="${type}" id="file-${key}"></label>`;
+    `<label class="field">${title}<input type="file" accept="${type}" id="file-${key}" ${key === "report" ? "multiple" : ""}></label>`;
   dialog(
     "导入本地数据",
     `<form id="importForm">
-    <p>同一次评测的文件可以一起导入。只在本机解析，不上传官网。导入记录保留至页面关闭或刷新。</p>
-    ${file("report", "逐轮报告 · JSON", ".json")}
+    <p>同时选多份逐轮报告，可以导出汇总表。要配日志或种子表，请每次只选一份报告。文件只在本机处理，刷新页面后会清空导入记录。</p>
+    ${file("report", "逐轮报告 · JSON，可多选", ".json")}
     ${file("log", "详细日志 · 可选", ".txt,.log")}
     ${file("seeds", "种子对照表 · CSV 或 JSONL，含 round 和 seed", ".csv,.jsonl")}
     <details><summary>事件文件、计分规则和其他设置</summary>
@@ -806,28 +820,53 @@ async function processForm(form) {
     truncated: $("#truncated").checked,
     units: $("#units").value.trim(),
   };
-  for (const key of ["report", "log", "events", "seeds"]) {
-    const file = $("#file-" + key).files[0];
-    if (!file) continue;
-    if (file.size > 24 * 1024 * 1024) throw Error("文件过大，请用命令行离线分析。");
-    data[key] = await file.text();
-    if (!data.name) data.name = file.name.replace(/\.[^.]*$/, "").slice(0, 92);
+  const reports = Array.from($("#file-report").files);
+  const extra = ["log", "events", "seeds"].filter((k) => $("#file-" + k).files.length);
+  if (reports.length > 1 && (extra.length || data.truncated))
+    throw Error("多份报告不能共用日志、事件或种子表。请只选一份报告，或移除附加文件和日志截断标记。");
+  const size = reports
+    .concat(extra.map((key) => $("#file-" + key).files[0]))
+    .reduce((n, f) => n + f.size, 0);
+  if (size > 24 * 1024 * 1024) throw Error("文件过大，请分批导入，或用命令行离线分析。");
+  let items, batch;
+  if (reports.length > 1) {
+    data.reports = await Promise.all(
+      reports.map(async (f) => ({ name: f.name, report: await f.text() })),
+    );
+    const result = await api("batch", data);
+    items = result.items;
+    const notices = [];
+    if (result.copies.length)
+      notices.push("已跳过同编号、同内容的副本 " + result.copies.length + " 份。");
+    if (result.failed.length)
+      notices.push("这些报告未能读取，未计入汇总表。" + result.failed.join("、"));
+    if (result.variants.length)
+      notices.push("以下编号的报告内容有差异，已分别保留。" + result.variants.join("、"));
+    batch = { size: items.length, csv: result.csv, notices };
+  } else {
+    for (const key of ["report", ...extra]) {
+      const file = $("#file-" + key).files[0];
+      if (!file) continue;
+      data[key] = await file.text();
+      if (!data.name) data.name = file.name.replace(/\.[^.]*$/, "").slice(0, 92);
+    }
+    items = [await api("import", data)];
   }
-  const item = await api("import", data);
-  item.platform.id = "file-" + s.imports.length;
-  item.platform.localName =
-    "本次导入 · " +
-    (item.analysis.scores?.run_rounds ??
-      item.analysis.log?.sample_rounds ??
-      item.analysis.events?.sample_rounds ??
-      0) +
-    " 轮";
-  s.imports.unshift(item);
+  items.forEach((item, i) => {
+    item.platform.id = "file-" + (s.imports.length + i);
+    const a = item.analysis;
+    const count = a.scores?.run_rounds ?? a.log?.sample_rounds ?? a.events?.sample_rounds ?? 0;
+    item.platform.localName = batch
+      ? count + " 轮 · 均分 " + num(a.scores.total.mean) + " · 中位数 " + num(a.scores.total.median)
+      : "本次导入 · " + count + " 轮";
+    item.batch = batch;
+  });
+  s.imports = items.concat(s.imports);
   s.pending++;
   $("#filterRuns").value = "";
-  setItem(item.platform.id, item);
+  setItem(items[0].platform.id, items[0]);
   $("#modal").close();
-  toast("已在本机完成分析");
+  toast(batch ? "已在本机分析 " + items.length + " 份报告" : "已在本机完成分析");
 }
 
 let refreshing = false;
@@ -876,7 +915,8 @@ async function click(el) {
   }
   if (d.dot || d.row || d.detail) {
     $("#hint").hidden = true;
-    detail(Number(d.dot || d.row || d.detail), !!d.row && s.group === "seed");
+    if (d.row && s.group === "seed") detail(d.row, true);
+    else detail(Number(d.dot || d.row || d.detail));
     return;
   }
   if (el.id === "help") {
@@ -900,6 +940,10 @@ async function click(el) {
       break;
     case "export":
       saveCsv();
+      break;
+    case "batchCsv":
+      downloadCsv("evaluation-summary.csv", s.item.batch.csv);
+      toast("已导出本批 " + s.item.batch.size + " 份报告的汇总表");
       break;
     case "rail":
       rail(true);
@@ -979,14 +1023,7 @@ document.addEventListener("pointermove", (e) => {
   const r = rows().find((r) => r.round === Number(dot.dataset.dot));
   if (!r) return;
   hint.textContent =
-    "第 " +
-    r.round +
-    " 轮 · 种子 " +
-    (r.seed ?? "未知") +
-    "\n总分 " +
-    num(r.total) +
-    " / " +
-    num(cap());
+    "第 " + r.round + " 轮 · 种子 " + (r.seed ?? "未知") + "\n总分 " + num(r.total) + " / " + num(cap());
   hint.hidden = false;
   hint.style.left = Math.max(4, Math.min(innerWidth - hint.offsetWidth - 8, e.clientX + 14)) + "px";
   hint.style.top = Math.max(4, e.clientY - hint.offsetHeight - 10) + "px";

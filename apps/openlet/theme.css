@@ -382,6 +382,7 @@ header {
   color: #b43e3e;
 }
 #subtitle {
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 12px;
   margin-top: 6px;
@@ -478,6 +479,7 @@ input[type="checkbox"] {
   accent-color: var(--blue);
 }
 .notice {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: flex-start;
   gap: 10px;
