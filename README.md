@@ -1,64 +1,127 @@
 # Embodied Policy Training
 
-**具身模型训练 Skill**，用于检查示范数据、训练策略、微调已有模型、对比闭环结果和定位失败原因。把项目路径、数据目录或已有权重交给智能体，就能从当前进度开始。也可以直接运行 Python 工具。
+用这个 Skill，你可以让智能体检查机器人示范数据、训练具身模型，或者在已有权重上微调。想知道改动有没有用，就让新旧两版在相同场景里各跑一遍，看看哪些回合原来做不到、现在做到了，哪些反而退步了。
+
+**调用时，请提供训练变量和取值范围，或者告诉智能体去哪个配置文件里读。** 比如光线有明暗两档，目标可能在左边或右边。这四种组合各有多少段示范？哪一组失败最多？如果只看平均分，就容易漏掉这类问题。
 
 [如何安装](#如何安装) · [怎样提问](#怎样提问) · [运行示例](#运行示例) · [接入自己的数据](#接入自己的数据) · [完整经验复盘](docs/case-studies/README.md) · [English](README.en.md)
 
 ## 如何安装
 
-先克隆项目。在支持 Agent Skills 的环境中，将 [skills/embodied-policy-training](skills/embodied-policy-training) 整个目录复制到目标项目的 `.agents/skills/`。需要在多个项目中使用时，下面的命令可以直接安装到用户目录。已有同名目录时命令会停止，避免覆盖自行修改的内容。
+如果电脑上已经有 Node.js 和 `npx`，可以在训练项目目录里通过 [Skills CLI](https://github.com/vercel-labs/skills) 直接从 GitHub 导入。按提示选择智能体和安装位置。
+
+```bash
+npx skills add fcl45277-855/embodied-policy-training --skill embodied-policy-training --no-telemetry
+```
+
+也可以用仓库自带的 [Python 安装器](#在电脑上装到自己的项目)。用网页版时，可以[下载技能 ZIP](https://github.com/fcl45277-855/embodied-policy-training/raw/refs/heads/main/downloads/embodied-policy-training.zip) 或复制[通用指令](portable/INSTRUCTIONS.md)。这几种方法选一种即可。如果只想试跑 Python 脚本，克隆仓库后直接看[运行示例](#运行示例)。
+
+| 你使用的工具 | 如何导入 | 如何确认安装成功 |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/skills/) | 把完整技能目录放到项目的 `.agents/skills/` | 开启新会话，输入 `$embodied-policy-training` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | 放到项目的 `.claude/skills/` | 使用 `/embodied-policy-training` 开头，后接你的需求 |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | 放到项目的 `.agents/skills/` | 执行 `/skills reload` 刷新，再用 `/skills list` 查找技能名称 |
+| [Antigravity](https://antigravity.google/docs/skills/) | 放到项目的 `.agents/skills/` | 在 IDE 的 Customizations 中查看，或在 App 中输入 `/embodied-policy-training` |
+| [Claude 网页版](https://support.claude.com/en/articles/12512180-use-skills-in-claude) | 在支持自定义技能的账户中，打开 Customize → Skills，上传[技能 ZIP](https://github.com/fcl45277-855/embodied-policy-training/raw/refs/heads/main/downloads/embodied-policy-training.zip) | 启用后开新对话，说明要用这个技能 |
+| [Gemini 网页版](https://support.google.com/gemini/answer/15146780?hl=zh-Hans)和其他接受文字指令的智能体 | 把[通用指令](portable/INSTRUCTIONS.md)的正文复制到 Gem 的指令栏、项目指令或新对话开头 | 发一份变量清单，让它先复述训练条件和缺少的信息 |
+
+如果 Gemini CLI 没有列出技能，先看当前项目是否处于[受限模式](https://geminicli.com/docs/cli/trusted-folders/)。只在你检查过并信任的项目中启用项目技能。Claude 网页版需要单个技能的 ZIP，请用上表里的下载链接。GitHub 的 “Download ZIP” 会把整个仓库打包进去。
+
+### 在电脑上装到自己的项目
+
+需要 Git 和 Python 3.10 或更高版本。把 `../my-robot` 换成你已有的训练项目目录。如果路径中有空格，记得保留引号。
 
 ```bash
 git clone https://github.com/fcl45277-855/embodied-policy-training.git
 cd embodied-policy-training
-python -c "from pathlib import Path; import shutil; src=Path('skills/embodied-policy-training'); print(shutil.copytree(src, Path.home()/'.agents'/'skills'/src.name))"
+python install.py --agent all --project "../my-robot"
 ```
 
-新开会话，输入 `$embodied-policy-training` 并说明希望做到哪一步。只想试跑训练器可以跳过复制命令。安装 Skill 只复制文件，运行随附模型需要另外准备 Python 依赖。
+`all` 会在项目的 `.agents/skills/` 和 `.claude/skills/` 下各放一份。Codex、Gemini CLI 和 Antigravity 共用第一份，Claude Code 读第二份。只用一个工具时，把 `all` 换成 `codex`、`claude`、`gemini` 或 `antigravity`。
+
+想先看会写到哪里，在命令末尾加 `--dry-run`。同一版本重复安装会跳过。遇到同名但内容不同的文件夹，脚本会停下来。升级时先把旧目录备份到技能目录以外，再重新安装。
+
+想在多个项目中使用这个技能，可以运行 `python install.py --agent codex --user`，按需替换工具名。其他支持 [Agent Skills](https://agentskills.io/specification) 规范的工具，可以使用 `python install.py --skills-dir "你的技能目录"`，或者直接复制 [embodied-policy-training](skills/embodied-policy-training) 整个文件夹。打开文件夹就应该看到 `SKILL.md`。
+
+如果修改过技能，运行 `python install.py --zip out/embodied-policy-training.zip` 就能在本机重新打包。请使用新的文件名。安装器只收录清单中的技能文件，不会把训练日志、示范数据和模型权重一起打包。
+
+复制文字指令后，智能体可以帮你审查方案、分析你提供的日志或写出训练命令。实际训练还需要能读取数据、运行 Python，并访问你授权的算力。网页对话通常看不到电脑上的本地路径，可以先用一小段脱敏样本试一试。
 
 ## 怎样提问
 
-最有用的四条信息是**输入位置、目标指标、可用资源、希望得到的结果**。已有工程时，Skill 会先读原项目的训练和评估配置。下面的路径可以替换为本地目录。
+### 第一次调用可以照着填
 
-**先审查数据**
+把方括号里的内容换成你的实验条件。可以直接在对话里列出变量，也可以给出智能体能读取的配置文件，指出变量写在哪一节。
 
-> 用 $embodied-policy-training 检查 ./data 和 ./configs。核对每路观测的时间、动作单位、回合边界以及训练和验证集是否重叠。先给出问题清单和一条可复现的样本，暂时不训练。
+固定不变的条件也请写明取值。还没定下来的部分可以写“待确认”。智能体会先检查已有数据，等你补齐影响训练的条件后再开始训练。[查看变量填写示例](skills/embodied-policy-training/references/variables.md)
 
-**从示范训练基线**
+```text
+请使用 embodied-policy-training。
+我希望机器人学会 [目标]。满足 [成功条件] 算成功一次。
+项目和数据在 [路径]。已有权重在 [路径，或写从头训练]。
+训练变量是 [变量名、取值或范围、单位、相对哪个位置、何时变化]。
+这些变量可以 [同时变化的组合]，不能 [禁止出现的组合]。
+保持不变的是 [相机、控制频率等固定条件]。
+训练参数按 [配置路径或具体数值] 执行，允许调整 [参数和范围，或请先给建议]。
+可用资源是 [设备、时长或预算]。只允许在 [离线环境或指定仿真环境] 运行。
+请先核对变量覆盖情况，再 [检查数据、训练、微调或对比]。结果保存在 [新目录]。
+```
 
-> 用 $embodied-policy-training 阅读当前项目，在 ./data 上训练视觉动作策略。先拟合少量示范，再按场景划分验证集。只用一张 GPU，把配置、权重、重载校验和评估结果放到 ./runs/base。
+### 训练变量要写多细
 
-**微调并决定是否替换**
+同样写“位置随机”，左右各移动 5 厘米，整个区间就有 10 厘米。如果你说的是总共 5 厘米，范围就小了一半。写清原点、方向和单位，别人才能照着重现。
 
-> 用 $embodied-policy-training 从 ./runs/base 开始微调。保留原版，用 ./data-v2 中的新示范做一次局部更新。先检查验证集隔离，再用同一批场景比较成功率。列出修复和新增退步，保留两个版本。
+| 你想表达的意思 | 建议的写法 |
+|---|---|
+| 每个回合有哪些变化 | 光照有明暗两档，物体有黑白两种颜色。每回合开始时各选一次，途中不变 |
+| 坐标或距离如何测量 | 以桌面中心为原点，沿机器人视角的左右方向，范围为 −5 cm 到 +5 cm，向右为正。 |
+| 能否同时变化 | 两种光照都可能配两种外观，位置独立变化。重点检查暗光下靠右的黑色样本 |
+| 哪些条件必须保持不变 | 相机位置固定，控制频率设为 20 Hz。在对比新旧模型时，使用同一批初始状态。 |
+| 训练时允许调什么 | 固定训练集和验证集。每次最多训练 20 轮，学习率可以在 0.0001 到 0.001 之间选 |
+| 如何判断新模型更好 | 在相同的 40 个测试场景中比较成功次数，并单独列出“原模型成功但新模型失败”的场景。 |
 
-**分析失效**
+这些数值都只是例子。光照和位置决定模型会遇到什么情况，学习率和训练轮数决定模型怎么学。拿不准学习率时，可以请智能体先给建议。实际场景允许怎样变化，需要你提供依据，不能凭几条示范来猜。
 
-> 用 $embodied-policy-training 对照 ./logs/baseline 和 ./logs/candidate。找到第一次偏离，区分观测、策略、通信与执行问题。给出最小对照实验，先不要改权重。
+你说某种组合会出现，记录里却没找到对应样本，智能体会把它列为“未覆盖”。如果日志压根没记这个变量，就标为“未知”。写下变量并不会自动生成缺少的示范，也不会让模型直接读到场景中的真实坐标。
+
+### 一条可以直接改的请求
+
+> 请用 embodied-policy-training 检查 ./data。场景变量写在 ./configs/env.yaml 的 randomization 段里，光照和位置可以同时变化，相机固定。先告诉我每种组合各有多少个独立场景，同一场景换颜色后别分到训练集和验证集两边。用现有配置在一张 GPU 上训练，最多两小时。最后用相同场景对比新旧两版，逐条列出新失败的回合，把结果放在 ./runs/check-01。
+
+如果只想检查数据，把训练要求改成“先找出时间对不上的图像和动作，给我一条能复查的记录，暂时不训练”。如果已有表现不错的模型，附上权重和日志目录，说明允许改哪些层。想查某次失败时，再附一条相似的成功记录，方便定位两次动作从哪一步开始不同。
 
 ## 运行示例
 
-以下命令从仓库根目录运行。在激活的 Python 3.10+ 虚拟环境中安装 NumPy 和 PyTorch。演示可在 CPU 离线运行，无需额外数据或机器人。
+没有自己的数据也可以试。示例里有一辆小车，方向提示只出现四帧。等它能动时，提示已经消失了。途中小车还会被推偏一次。模型要记住刚才的方向，重新靠近目标，并在最后保持住。
+
+### 先跑一版
+
+从上面克隆的 `embodied-policy-training` 仓库根目录运行。已经有 Python 虚拟环境的话，直接激活它。第一次使用时，也可以运行 `python -m venv .venv` 创建一个。在 Windows PowerShell 中用 `.\.venv\Scripts\Activate.ps1` 激活，在 macOS 或 Linux 上用 `source .venv/bin/activate`。
 
 ```bash
 python -m pip install -r requirements.txt
 python skills/embodied-policy-training/scripts/demo.py --recipe memory --out runs/first
 ```
 
-这条命令生成 48 个训练回合和 8 个验证回合，训练模型并从磁盘重载，再让模型控制模拟环境，评估 24 个未参与训练的合成场景。省略 `--recipe memory` 可以运行全部三条示例路线。每次使用新的输出目录。
+第一次安装 NumPy 和 PyTorch 可能需要联网。装好后，演示用本机 CPU 就能跑。脚本会生成 48 段训练示范，另留 8 段用来挑选模型。接着，它从磁盘重新加载模型，让模型在 24 个没见过的合成场景里控制小车。模型这一步的动作会影响它下一步看到的画面，这就是闭环测试。
 
-| 从哪里看结果 | 里面有什么 |
+`--recipe memory` 只运行这个例子。去掉这两个词可以运行全部三种示例。每次换一个新的输出目录，以免把不同实验的文件混在一起。
+
+### 先看哪几个文件
+
+先打开 `runs/first/synthetic-only.json`。如果 `valid` 为 24，`action_full` 为 18，说明 24 轮都有有效结果，其中 18 轮达到全部动作要求，成功率为 75%。`action_mean` 是平均动作分，和成功率的含义不同。
+
+| 想了解什么 | 查看路径 |
 |---|---|
-| `runs/first/synthetic-only.json` | 有效场景、成功次数与平均分 |
-| `runs/first/memory/data/` | 可参考的示范文件、数据规格和分组清单 |
-| `runs/first/memory/fit/run.json` | 训练配置、输入指纹与软件版本 |
-| `runs/first/memory/fit/metrics.json` | 最佳轮次、回放误差、图像错配对照与重载校验 |
-| `runs/first/memory/fit/policy.pt` | 可继续微调或加载的策略 |
-| `runs/first/memory/closed-loop.jsonl` | 每个场景的动作结果 |
+| 哪些轮次失败了 | `runs/first/memory/closed-loop.jsonl`。每行是一个场景，查看 `case` 找到对应轮次，查看 `components` 确认各步骤得分。 |
+| 训练数据长什么样 | `runs/first/memory/data/`。包含示范数据、通道定义以及各轮次的分组信息。 |
+| 下次怎么重跑 | `runs/first/memory/fit/run.json`，记录参数、软件版本和输入文件的校验值 |
+| 最终选了哪一轮 | `runs/first/memory/fit/metrics.json`，还可以查看动作误差、换错图像后的对照和重载校验 |
+| 继续训练要用哪个文件 | `runs/first/memory/fit/policy.pt`，旁边的两份 JSON 也一起保留 |
 
 ### 接着试一次微调
 
-保留同一组验证场景，补充扰动后的恢复示范。冻结视觉编码器，更新循环层和动作头，再用相同的 24 个场景比较。
+这次给每个训练场景再补一条示范，让模型多看一次小车被推偏后怎样回到目标。微调时冻结图像处理网络，也就是保留它的参数，只更新负责记忆和输出动作的部分。训练 5 轮后，再让新版跑刚才那 24 个场景。
 
 ```bash
 python skills/embodied-policy-training/scripts/toy.py make runs/updated --kind cue --recovery
@@ -67,31 +130,62 @@ python skills/embodied-policy-training/scripts/toy.py run runs/adapt/policy.pt r
 python skills/embodied-policy-training/scripts/compare.py runs/first/memory/closed-loop.jsonl runs/after.jsonl
 ```
 
-一次 CPU 实测中，验证损失从 0.2980 降至 0.2956，两版闭环仍然都是 18/24 成功。这个结果不足以支持替换原版。另一组[逐场实验](docs/experiment.md)中，候选救回了 3 场，却新增 4 场失败。数值会随环境和版本变化，以上都只代表合成数据。
+在一次 CPU 测试中，微调后的验证集损失从 0.2980 降至 0.2956，模型模仿动作的误差也略有下降。但在 24 个测试场景中，成功次数依然是 18 次。所以这次我们保留了原版。另一组[逐场实验](docs/experiment.md)里，新版救回了 3 场，却也丢了原本能完成的 4 场。看比较结果时，`gained_full` 和 `lost_full` 会分别列出这两类场景。
+
+### 把变量放在一起看
+
+刚才的日志记录了光照 `light` 和方向 `side`。在比较命令后面加上 `--by light side`，就能看到每种组合里各有多少轮成功。
+
+```bash
+python skills/embodied-policy-training/scripts/compare.py runs/first/memory/closed-loop.jsonl runs/after.jsonl --by light side
+```
+
+| 场景条件 | 原版成功次数 | 微调后成功次数 |
+|---|---:|---:|
+| 亮，向左 | 6/6 | 6/6 |
+| 亮，向右 | 3/5 | 3/5 |
+| 暗，向左 | 7/8 | 7/8 |
+| 暗，向右 | 2/5 | 2/5 |
+
+6 次失败中有 5 次发生在目标位于右侧的场景。下一步可以固定起点和扰动，分别测左右两个方向，再只改变光照。每组只有 5 到 8 个样本，还不能断定失败是光照造成的。这些数字来自合成示例，换环境或软件版本后可能不同。
 
 ## 接入自己的数据
 
-有现成的训练器时，先让 Skill 使用其原生数据格式、处理器和评估入口。需要小型基线时，按[数据指南](skills/embodied-policy-training/references/data.md)准备 `spec.json`、`episodes.jsonl` 以及每回合一个数值 NPZ。训练前先检查数据。
+已有训练工程时，请提供项目入口、示范目录、变量定义和评估方法。让智能体沿用原项目的数据格式和训练器。先抽一条完整记录，核对画面出现的时间、关节角度的单位，以及每条动作指令与当时的画面是否对应。
+
+想用仓库里的小模型，可以参照 `runs/first/memory/data/` 和[数据指南](skills/embodied-policy-training/references/data.md)准备下面三样东西。
+
+- `spec.json` 写明有几路相机、每一列状态和动作表示什么。
+- `episodes.jsonl` 每行指向一个回合，写明它属于哪组场景、用于训练还是验证。同一场景的重复演示和换色版本放在同一组。
+- 每个回合一个 `.npz` 文件，保存图像、状态、已发送的命令和时间戳。
+
+把命令里的 `my-data` 换成自己的数据目录。第一条只检查数据，有问题先修正。第二条才开始训练。
 
 ```bash
 python skills/embodied-policy-training/scripts/train.py --data my-data --audit
 python skills/embodied-policy-training/scripts/train.py --data my-data --recipe memory --out runs/my-policy
 ```
 
-| 你需要做什么 | 从这里继续 |
-|---|---|
-| 确定策略、监督方式和该冻结的层 | [模型选择与微调](skills/embodied-policy-training/references/methods.md) |
-| 对齐不同频率的相机、状态和控制命令 | [数据格式](skills/embodied-policy-training/references/data.md) · [转换器](skills/embodied-policy-training/scripts/align.py) |
-| 使用已有仿真环境评估策略 | [推理接口](skills/embodied-policy-training/scripts/policy.py) · [回合比较](skills/embodied-policy-training/references/training-loop.md) |
-| 排查离线和部署表现不一致 | [失败诊断清单](skills/embodied-policy-training/references/diagnosis.md) |
-| 追溯每种做法的来源、失败实验和证据范围 | [完整项目复盘](docs/case-studies/README.md) |
+`--audit` 参数会检查数据格式、时间顺序和分组情况。想按光照和方向比较表现，还需要把每一轮的实际取值写入评估日志的 `factors` 字段中，例如 `{"light":"dim","side":"right"}`。使用 `--by` 参数时，请使用相同的字段名称。
 
-随附训练器支持循环神经网络策略和两种基于事件的回归基线。`--init-from` 只接受本训练器同规格的 `memory` 权重。已有语言条件策略或其他预训练模型需要使用原项目的加载与微调接口。示例用于仿真与离线学习，不提供实体硬件控制。只加载自己训练或来源可信的模型。
+| 问题类型 | 参考文档 |
+|---|---|
+| 不确定使用哪个模型或冻结哪些层 | [模型选择与微调](skills/embodied-policy-training/references/methods.md) |
+| 相机与控制器的采样频率不一致 | [数据格式说明](skills/embodied-policy-training/references/data.md) 与 [时间对齐工具](skills/embodied-policy-training/scripts/align.py) |
+| 已有仿真环境，想接入模型 | [推理接口](skills/embodied-policy-training/scripts/policy.py) 与 [回合对比](skills/embodied-policy-training/references/training-loop.md) |
+| 训练误差很小但实际运行失败 | [失败诊断清单](skills/embodied-policy-training/references/diagnosis.md) |
+| 想了解这些方法的实验背景 | [项目完整复盘](docs/case-studies/README.md) |
+
+随附训练器提供一种带记忆的神经网络策略和两种基于事件的回归方法。`--init-from` 只接受本训练器生成、输入输出规格相同的 `memory` 权重。语言条件策略和其他预训练模型请用原工程加载、微调。示例用于离线学习与仿真，不提供实体机器人的控制接口。只加载自己训练或来源可信的模型。
 
 ## 验证与许可
+
+如果你改了程序，或想确认安装包和训练流程都能正常工作，可以从仓库根目录运行测试。
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-[Skill 入口](skills/embodied-policy-training/SKILL.md)和随附工具可独立复制。历史案例、专用分析工具与测试保留在本仓库。[MIT 许可](LICENSE)适用于本项目原创代码和文档。第三方软件和外部数据沿用各自许可。
+[Skill 入口](skills/embodied-policy-training/SKILL.md)和随附工具可以单独复制。项目复盘、专用分析工具和测试保留在仓库里。
+
+本项目原创代码和文档采用 [MIT 许可](LICENSE)。第三方软件和外部数据沿用各自许可。

@@ -22,6 +22,7 @@ wandb/
 *.mp4
 *.log
 *.zip
+!downloads/embodied-policy-training.zip
 *.tar
 *.tar.gz
 *.env

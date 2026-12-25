@@ -1,4 +1,4 @@
 interface:
   display_name: "具身模型训练 · Embodied Policy Training"
-  short_description: "检查示范数据，训练或微调具身模型，比较闭环表现并定位失败原因"
-  default_prompt: "请用 $embodied-policy-training 检查当前项目的数据和训练配置，建立可复现的策略基线，按相同条件评估并说明下一步如何改进。"
+  short_description: "按训练变量检查示范覆盖，训练或微调具身模型，比较新旧策略"
+  default_prompt: "请用 $embodied-policy-training 核对我提供的训练变量或配置，先列出缺失的取值范围和样本组合，再按相同条件训练并比较策略。"

@@ -1,33 +1,95 @@
 # Embodied Policy Training
 
-[中文使用指南](README.md) · [Agent Skill](skills/embodied-policy-training/SKILL.md) · [Data contract](skills/embodied-policy-training/references/data.md) · [Case studies](docs/case-studies/README.md)
+[中文使用指南](README.md) · [Skill](skills/embodied-policy-training/SKILL.md) · [Upload ZIP](https://github.com/fcl45277-855/embodied-policy-training/raw/refs/heads/main/downloads/embodied-policy-training.zip) · [Plain instructions](portable/INSTRUCTIONS.en.md) · [Case studies](docs/case-studies/README.md)
 
-Use this skill to audit demonstrations, train a robot policy, adapt a checkpoint, compare closed-loop trials or diagnose a regression. It can work with an existing training project or run small CPU baselines. The detailed guides are written in Chinese. CLI options and test names are in English.
+If you already have robot demonstrations, you can ask this skill to check the recordings, train a baseline or trace a failed run. If you have two versions of a policy, you can compare them in the same simulated scenes and find out which trials got worse.
 
-## Install and ask
+**Supply the training variables and their allowed values, or point to the configuration that defines them.** Say that the target can appear on either side in bright or dim light, for instance. That gives you four conditions to check. In one of our examples the policy passed 18 of 24 trials overall, but only 2 of 5 with the target on the right in dim light.
 
-Clone this repository and copy the entire `skills/embodied-policy-training` directory into your project's `.agents/skills/` directory or the corresponding folder in your home directory. The portable folder contains its own dependencies list, license, references and scripts. Start a new session in a compatible agent and describe the available data, goal, resource limits and intended stopping point.
+## Choose how to import it
 
-> Use $embodied-policy-training to inspect ./data and ./configs. Check timestamps, action units and leakage across scene groups. Report problems before training.
+If you already use Node.js and `npx`, open your training project and run the [Skills CLI](https://github.com/vercel-labs/skills). Choose your client and installation scope when prompted. You only need one installation method.
 
-> Use $embodied-policy-training to train a baseline from ./demonstrations. Keep one set of unseen scenes for final evaluation. Save the configuration, weights and validation results in ./runs/base.
+```bash
+npx skills add fcl45277-855/embodied-policy-training --skill embodied-policy-training --no-telemetry
+```
 
-> Use $embodied-policy-training to adapt my current policy with ./updated-data. Compare both versions on the same simulated scenes. List new failures as well as improvements.
+| Client | Project location or import method | Check that it worked |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/` | Start a new session and type `$embodied-policy-training`. |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/` | Start your request with `/embodied-policy-training`. |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `.agents/skills/` | Run `/skills reload` and then `/skills list` in a trusted project. |
+| [Antigravity](https://antigravity.google/docs/skills/) | `.agents/skills/` | Check Customizations in the IDE or type `/embodied-policy-training` in the app. |
+| [Claude on the web](https://support.claude.com/en/articles/12512180-use-skills-in-claude) | Upload the [single-skill ZIP](https://github.com/fcl45277-855/embodied-policy-training/raw/refs/heads/main/downloads/embodied-policy-training.zip) under Customize → Skills if available. | Enable the skill and ask for it in a new chat. |
+| [Gemini Gems](https://support.google.com/gemini/answer/15146780?hl=en) and other text-based clients | Paste the [standalone instructions](portable/INSTRUCTIONS.en.md) into a Gem, a project instruction field or a new chat. | Give it your variables and ask which values are missing. |
 
-## Try it locally
+If Gemini CLI skips the project, check the [folder trust settings](https://geminicli.com/docs/cli/trusted-folders/). Only enable project skills for folders you have reviewed and trust.
 
-Use Python 3.10+ in a virtual environment. Run the following from the repository root. You can use the scripts without installing the skill.
+A chat client can review excerpts and suggest commands. To run training, the agent needs access to your files, a Python environment and the compute you authorize. A path on your laptop is usually inaccessible from a web chat. Start with a small redacted sample.
+
+### Install into an existing project
+
+With Git and Python 3.10+ installed, replace `../my-robot` with your existing project directory. Leave the quotes around paths with spaces.
 
 ```bash
 git clone https://github.com/fcl45277-855/embodied-policy-training.git
 cd embodied-policy-training
+python install.py --agent all --project "../my-robot"
+```
+
+This installs two copies. Codex, Gemini CLI and Antigravity share one, and Claude Code reads the other. For one client, replace `all` with `codex`, `claude`, `gemini` or `antigravity`. Append `--dry-run` to preview the destination. The installer skips identical copies and stops if it finds a different version. Move the old copy outside the skills directory before upgrading.
+
+- For a personal installation, run `python install.py --agent codex --user` with the desired client name.
+- For another [Agent Skills](https://agentskills.io/specification) client, run `python install.py --skills-dir "/path/to/skills"`. You can also copy the `skills/embodied-policy-training` directory yourself. Open it and check that `SKILL.md` is directly inside.
+- To package your local version, run `python install.py --zip out/embodied-policy-training.zip`. Use a new output filename. Upload the skill ZIP. GitHub’s source archive includes the whole repository.
+
+## What to tell the agent
+
+Copy this request and fill in the brackets. A configuration path and field name can replace a long list of variables.
+
+```text
+Use embodied-policy-training.
+The goal is [what the robot should do]. A trial succeeds when [criterion].
+My project and demonstrations are in [paths]. Start from [checkpoint or scratch].
+Training variables are [name, values or range, unit, reference frame, when it changes].
+These conditions can occur together [combinations]. Exclude [impossible combinations].
+Keep [conditions] fixed. Use [training config] and only tune [parameters and ranges].
+The compute budget is [device and time]. Run only in [allowed environment].
+Check coverage first, then [audit, train, fine-tune or compare]. Save results to [new directory].
+```
+
+For example, a position offset of ±5 cm spans 10 cm. Specify the origin and positive direction. State whether lighting can change during an episode or only at reset. If everything is fixed, give the fixed values. If you don't know, say which details still need checking. The agent can examine your files first and should ask for missing ranges before training.
+
+Scene variables describe what the robot may encounter. Hyperparameters such as learning rate and batch size control how the model learns. You can ask for hyperparameter suggestions. A few recordings cannot establish the full range of real conditions.
+
+> Use embodied-policy-training to inspect ./data. The scene variables are in the randomization section of ./configs/env.yaml. Lighting and position can change together. Keep the camera fixed. Count independent scenes for each combination before training. Use the existing settings and a single GPU for up to two hours. Compare the original and updated policies on matched scenes and list new failures.
+
+## Try the CPU example
+
+The Python scripts work without an agent. In the cloned repository, activate a Python 3.10+ virtual environment and run the following.
+
+```bash
 python -m pip install -r requirements.txt
 python skills/embodied-policy-training/scripts/demo.py --recipe memory --out runs/first
 ```
 
-Inspect `runs/first/synthetic-only.json` for 24 held-out simulated trials. Under `runs/first/memory`, see `data` for sample inputs, `fit/run.json` for provenance, `fit/metrics.json` for validation and `closed-loop.jsonl` for individual outcomes. Omit `--recipe memory` to run all three examples.
+The simulated cart sees a direction cue for four frames. By the time it can move, the cue has disappeared. A push later knocks the cart off course. The policy must remember the direction, recover and finish near the target.
 
-## Adapt and compare
+The script creates 48 training demonstrations and 8 validation episodes, reloads the selected model and runs it on 24 new scenes. Each action affects the next observation. This is the closed-loop test. Omit `--recipe memory` to run all three examples. Choose a new output directory for every run.
+
+Start with `runs/first/synthetic-only.json`. The ratio of `action_full` to `valid` gives the success rate for this example. The mean score is a separate quantity. Under `runs/first/memory/` you will find the following files.
+
+| Location | What to look for |
+|---|---|
+| `closed-loop.jsonl` | Each scene's ID, conditions and score components |
+| `data/` | A sample dataset, channel names and split assignments |
+| `fit/run.json` | Training parameters, versions and recording fingerprints |
+| `fit/metrics.json` | Selected epoch, replay errors and a check with mismatched images |
+| `fit/policy.pt` | The checkpoint. Keep both JSON files beside it for fine-tuning. |
+
+## Fine-tune and compare
+
+Add a second recovery demonstration for each training scene. Keep the visual encoder fixed, update the memory and action layers for five epochs, then replay the same 24 scenarios under the new policy.
 
 ```bash
 python skills/embodied-policy-training/scripts/toy.py make runs/updated --kind cue --recovery
@@ -35,15 +97,33 @@ python skills/embodied-policy-training/scripts/train.py --data runs/updated --au
 python skills/embodied-policy-training/scripts/train.py --data runs/updated --init-from runs/first/memory/fit/policy.pt --freeze-encoder --epochs 5 --out runs/adapt
 python skills/embodied-policy-training/scripts/toy.py run runs/adapt/policy.pt runs/after.jsonl --count 24
 python skills/embodied-policy-training/scripts/compare.py runs/first/memory/closed-loop.jsonl runs/after.jsonl
+python skills/embodied-policy-training/scripts/compare.py runs/first/memory/closed-loop.jsonl runs/after.jsonl --by light side
 ```
 
-Use fresh output directories. Fine-tuning keeps the parent's normalization, starts a new optimizer and compares validation losses against epoch zero. Preserve the original `run.json` and `metrics.json` with the checkpoint so the trainer can check split history. A lower replay error can coexist with new failures. Inspect the [paired experiment](docs/experiment.md) for an example.
+In one CPU run, validation loss fell from 0.2980 to 0.2956. Both policies passed the same 18 trials. The last command groups results by light and direction.
 
-## Use your own data
+| Conditions | Original | Updated |
+|---|---:|---:|
+| Bright, left | 6/6 | 6/6 |
+| Bright, right | 3/5 | 3/5 |
+| Dim, left | 7/8 | 7/8 |
+| Dim, right | 2/5 | 2/5 |
 
-- Use your project's native trainer and processor for existing architectures, especially language-conditioned policies. The bundled trainer supports [recurrent action chunks](skills/embodied-policy-training/scripts/memory.py), [visual event prediction](skills/embodied-policy-training/scripts/intercept.py) and [timing correction](skills/embodied-policy-training/scripts/timing.py). Its `--init-from` flag accepts matching `memory` checkpoints only.
-- Prepare `spec.json`, `episodes.jsonl` and numerical NPZ files following the [schema](skills/embodied-policy-training/references/data.md). Run `python skills/embodied-policy-training/scripts/train.py --data my-data --audit`. Replace `--audit` with `--recipe memory --out runs/student` to train.
-- Connect [Policy](skills/embodied-policy-training/scripts/policy.py) to a simulator. Call `reset()` between episodes. Follow each `propose(...)` with `accept(actual_command)` or `discard()`. Keep privileged labels out of runtime observations.
-- Compare matched conditions and preserve invalid and missing cases. Add `--full-score 1` for binary success and `--plan plan.jsonl` to count cases absent from both logs. Use the [diagnostic guide](skills/embodied-policy-training/references/diagnosis.md) to isolate the first divergence.
+Five of the six failures occurred on the right. To investigate, hold the starting position and disturbance fixed and change one factor at a time. With five to eight trials in each group, this run cannot establish whether lighting caused the failures. Results can vary across systems. A [separate experiment](docs/experiment.md) found three new successes and four regressions.
 
-Run `python -m unittest discover -s tests -v` to test the repository. The examples support simulation and offline learning. They include no hardware controller. Only load trusted models. Original code and documentation use the [MIT license](LICENSE).
+## Use your own recordings
+
+For existing architectures, keep the project's native trainer and processor. The bundled examples cover [recurrent action chunks](skills/embodied-policy-training/scripts/memory.py), [visual event prediction](skills/embodied-policy-training/scripts/intercept.py) and [timing correction](skills/embodied-policy-training/scripts/timing.py). Only matching `memory` checkpoints work with `--init-from`.
+
+Prepare `spec.json` for channel definitions, `episodes.jsonl` for recording groups and splits, and one numerical NPZ per episode following the [schema](skills/embodied-policy-training/references/data.md). Inspect the first episode for timestamp and unit errors.
+
+```bash
+python skills/embodied-policy-training/scripts/train.py --data my-data --audit
+python skills/embodied-policy-training/scripts/train.py --data my-data --recipe memory --out runs/student
+```
+
+The audit checks the data format, timing and splits. For condition-level comparisons, record the actual values in each evaluation row's `factors` object, such as `{"light":"dim","side":"right"}`. Use the same keys with `--by`. Add `--full-score 1` for binary success and `--plan plan.jsonl` to count trials absent from both logs. Mark unrecorded labels as unknown. Keep them separate from allowed combinations that had no samples.
+
+Connect [Policy](skills/embodied-policy-training/scripts/policy.py) to a simulator. Call `reset()` between episodes. Follow each `propose(...)` with `accept(actual_command)` or `discard()`. Keep privileged labels out of runtime observations. See the [diagnostic guide](skills/embodied-policy-training/references/diagnosis.md) to trace the first divergence.
+
+Run `python -m unittest discover -s tests -v` to test the repository. The examples are for offline learning and simulation. They include no hardware controller. Only load trusted models. Original code and documentation use the [MIT license](LICENSE).
