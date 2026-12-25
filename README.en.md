@@ -2,9 +2,21 @@
 
 [中文使用指南](README.md) · [Skill](skills/embodied-policy-training/SKILL.md) · [Upload ZIP](https://github.com/fcl45277-855/embodied-policy-training/raw/refs/heads/main/downloads/embodied-policy-training.zip) · [Plain instructions](portable/INSTRUCTIONS.en.md) · [Case studies](docs/case-studies/README.md)
 
-If you already have robot demonstrations, you can ask this skill to check the recordings, train a baseline or trace a failed run. If you have two versions of a policy, you can compare them in the same simulated scenes and find out which trials got worse.
+Start with a goal, even if you have no demonstrations yet. The skill helps you decide what to try first and which observations to record. If you already have a project, it can audit demonstrations, train a baseline, fine-tune a policy or compare two versions in the same scenes.
 
-**Supply the training variables and their allowed values, or point to the configuration that defines them.** Say that the target can appear on either side in bright or dim light, for instance. That gives you four conditions to check. In one of our examples the policy passed 18 of 24 trials overall, but only 2 of 5 with the target on the right in dim light.
+## Start with a new task
+
+> Use embodied-policy-training. My inspection cart needs to choose the right aisle in an unfamiliar warehouse. Cargo often blocks the sign. I have no data yet. What should I try on day one?
+
+In a simulator, start at the same fork with the same time budget. Compare waiting for a front view with the option to look sideways. If only the second works, keep the motion and mask the side sign. If the improvement disappears, collect examples of when another view helps. If the cart cannot look sideways, check the approach to the fork. Recording only the final turn could lose the last clear view.
+
+See the [first experiment guide](skills/embodied-policy-training/references/new-task.md) for other scenarios, or run this synthetic experiment from the repository root with Python 3.10+ and no third-party packages.
+
+```bash
+python skills/embodied-policy-training/scripts/active_view.py --out runs/view
+```
+
+With a blocked front view, a policy fitted to four demonstrations makes 4/8 correct turns from the front, 8/8 with optional side information and 4/8 when the same side looks reveal nothing. These trials repeat two symbols. They illustrate the value of information and say nothing about performance in an actual warehouse. Try `--cost 0.6` with a fresh output directory to make another look more expensive. The report is in `runs/view/summary.json`.
 
 ## Choose how to import it
 
@@ -44,6 +56,8 @@ This installs two copies. Codex, Gemini CLI and Antigravity share one, and Claud
 - To package your local version, run `python install.py --zip out/embodied-policy-training.zip`. Use a new output filename. Upload the skill ZIP. GitHub’s source archive includes the whole repository.
 
 ## What to tell the agent
+
+**Before training, supply the training variables and their allowed values, or point to the configuration that defines them.** Say that the target can appear on either side in bright or dim light, for instance. That gives you four conditions to check. In one of our examples the policy passed 18 of 24 trials overall, but only 2 of 5 with the target on the right in dim light.
 
 Copy this request and fill in the brackets. A configuration path and field name can replace a long list of variables.
 

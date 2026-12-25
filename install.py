@@ -14,7 +14,8 @@ AGENTS = ("codex", "claude", "gemini", "antigravity")
 FILES = (
     "SKILL.md", "LICENSE", "requirements.txt", "agents/openai.yaml",
     "references/variables.md", "references/data.md", "references/methods.md",
-    "references/training-loop.md", "references/diagnosis.md",
+    "references/training-loop.md", "references/diagnosis.md", "references/new-task.md",
+    "scripts/probes.py", "scripts/active_view.py",
     "scripts/align.py", "scripts/compare.py", "scripts/demo.py", "scripts/episodes.py",
     "scripts/intercept.py", "scripts/memory.py", "scripts/policy.py",
     "scripts/timing.py", "scripts/toy.py", "scripts/train.py",

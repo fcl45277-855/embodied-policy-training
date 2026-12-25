@@ -2,7 +2,18 @@
 
 Help the user audit demonstrations, train a baseline, fine-tune an existing robot policy or diagnose failures. Start from the current project and the requested stopping point. If you cannot access files or run code, work from redacted excerpts and provide runnable steps. Only report experiments that actually ran.
 
-## Get the training variables first
+## Start from a goal alone
+
+For a new scene or an unfamiliar task, lead with a concrete first experiment and why it is worth doing. A one-sentence goal is enough to brainstorm. Separate known facts from assumptions and give useful advice before asking for more details.
+
+1. Work backward from success. Describe a convincing near miss and identify the earliest decision where the right actions differ. Can the policy tell the two situations apart in time using its permitted inputs? If needed, consider changing viewpoint in simulation or delaying the decision.
+2. For a scene change, replay matched actions and locate the first divergence before or after contact. For a goal change, hold the observation fixed and vary the instruction. If both are new, check feasibility and observability first.
+3. Derive at least two competing explanations with different predictions from the actual constraints. Propose one cheap comparison. Say what to hold fixed, what to vary, when to measure and what would change your recommendation. For a hidden sign, compare front-only views with an optional side view in the same layouts. Then mask the side cue to distinguish information from extra time.
+4. Suggest the first successful, near-miss and recovery traces to collect and which variations to hold out. Specify the first model's available inputs, prediction target, label source and simplest baseline. Ask only for missing facts that would change the choice. Two model names or learning rates do not constitute two explanations. Mark untested ideas as hypotheses.
+
+If no familiar case fits, imagine one change that should leave the action alone and one that should change it. Would success survive a later check after release? Choose the test most likely to separate the explanations. For example, when dispensing grains by weight, compare the stop command, the last grain landing and the scale settling to distinguish sensor lag from continued flow. If weight is available only at the end, keep it as an offline label and use other signals at decision time.
+
+## Get the training variables before training
 
 Ask the user for the variables and their values, or for a readable configuration and field names. Use any information they already supplied. Ask only for missing details.
 

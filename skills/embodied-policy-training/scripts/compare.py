@@ -18,11 +18,20 @@ def validate_range(full_score):
              "full score must be a positive, finite number")
 
 
+def unique_fields(pairs):
+    obj = {}
+    for name, value in pairs:
+        validate(name not in obj, f"duplicate field: {name}")
+        obj[name] = value
+    return obj
+
+
 def load(path, plan=False, full_score=100):
     validate_range(full_score)
     rows = {}
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        row = json.loads(line)
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        row = json.loads(line, object_pairs_hook=unique_fields)
+        validate(isinstance(row, dict), "expected one trial object per line")
         case = row["case"]
         validate(isinstance(case, str) and case and case not in rows, "missing or duplicate case")
         validate(isinstance(row["condition"], str) and row["condition"], "missing condition")
