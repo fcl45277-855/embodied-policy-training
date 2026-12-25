@@ -1,0 +1,4 @@
+interface:
+  display_name: "Embodied Policy Training"
+  short_description: "Train and diagnose robot policies from demonstrations"
+  default_prompt: "Use $embodied-policy-training to inspect my demonstrations, train a causal policy and validate it in closed loop."
